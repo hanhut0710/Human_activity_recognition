@@ -1,0 +1,8 @@
+/UP_fall_dataset
+client_secrets.json
+credentials.json
+/__pycache__
+/.vscode
+debug-*.log
+/.cursor
+*/__pycache__/
