@@ -41,6 +41,88 @@ def extract_mediapipe_keypoints(image_paths, mp_pose):
     return kps
 
 
+def extract_mediapipe_detections(image_paths, mp_pose, conf=0.25):
+    """Extract every person detected by MediaPipe Pose in each frame.
+
+    Returns one list per input image. Each detection contains a pixel-space
+    bounding box, a (33, 3) keypoint array, and a confidence score.
+    """
+    detections_by_frame = []
+
+    for img_path in image_paths:
+        frame_detections = []
+        img = cv2.imread(str(img_path))
+        if img is None:
+            # Frame khong doc duoc: giu nguyen do dai output.
+            detections_by_frame.append(frame_detections)
+            continue
+
+        h, w = img.shape[:2]
+        img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+        mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=img_rgb)
+        result = mp_pose.detect(mp_image)
+        pose_landmarks = getattr(result, "pose_landmarks", None) or []
+
+        for pose in pose_landmarks:
+            if not pose:
+                continue
+
+            keypoints = np.zeros((33, 3), dtype=np.float32)
+            visibility_values = []
+            presence_values = []
+
+            for i, lm in enumerate(pose[:33]):
+                # Chuyen toa do normalized sang pixel de doi chieu voi YOLO.
+                keypoints[i, 0] = float(lm.x) * w
+                keypoints[i, 1] = float(lm.y) * h
+
+                visibility = getattr(lm, "visibility", None)
+                visibility_value = float(visibility) if visibility is not None else 0.0
+                keypoints[i, 2] = visibility_value
+                if visibility is not None:
+                    visibility_values.append(visibility_value)
+
+                presence = getattr(lm, "presence", None)
+                presence_value = float(presence) if presence is not None else 0.0
+                if presence_value != 0.0:
+                    presence_values.append(presence_value)
+
+            confidence_values = visibility_values + presence_values
+            score = float(np.mean(confidence_values)) if confidence_values else 1.0
+            if score < conf:
+                continue
+
+            # Uu tien landmark nhin thay ro; fallback sang toan bo landmarks.
+            bbox_points = keypoints[keypoints[:, 2] >= 0.1, :2]
+            bbox_points = bbox_points[np.isfinite(bbox_points).all(axis=1)]
+            if bbox_points.size == 0:
+                bbox_points = keypoints[:, :2]
+                bbox_points = bbox_points[np.isfinite(bbox_points).all(axis=1)]
+            if bbox_points.size == 0:
+                continue
+
+            x1 = float(np.min(bbox_points[:, 0]))
+            y1 = float(np.min(bbox_points[:, 1]))
+            x2 = float(np.max(bbox_points[:, 0]))
+            y2 = float(np.max(bbox_points[:, 1]))
+
+            # Clamp bbox vao kich thuoc anh goc.
+            bbox = (
+                float(np.clip(x1, 0.0, w)),
+                float(np.clip(y1, 0.0, h)),
+                float(np.clip(x2, 0.0, w)),
+                float(np.clip(y2, 0.0, h)),
+            )
+
+            frame_detections.append(
+                {"bbox": bbox, "keypoints": keypoints, "score": score}
+            )
+
+        detections_by_frame.append(frame_detections)
+
+    return detections_by_frame
+
+
 def extract_keypoints(image_path, model):
     """Backwards-compatible wrapper: 1 image -> (33, 4) landmarks.
 

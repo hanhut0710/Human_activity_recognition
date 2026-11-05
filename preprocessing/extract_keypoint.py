@@ -20,13 +20,15 @@ from pathlib import Path
 from tqdm import tqdm
 from concurrent.futures import ProcessPoolExecutor, as_completed
 try:
-    from .mediapipe_pose import extract_mediapipe_keypoints, get_model as get_mediapipe_model, normalize_mediapipe
-    from .yolo_pose import extract_yolo_keypoints, get_model as get_yolo_model, normalize_yolo
+    from .mediapipe_pose import extract_mediapipe_detections, get_model as get_mediapipe_model, normalize_mediapipe
+    from .yolo_pose import extract_yolo_detections, get_model as get_yolo_model, normalize_yolo
     from .normalize_skeleton import normalize_fused_sequence
+    from .pose_sequence import PersonTracker, fix_outliers
 except ImportError:  # chạy trực tiếp: python preprocessing/extract_keypoint.py
-    from mediapipe_pose import extract_mediapipe_keypoints, get_model as get_mediapipe_model, normalize_mediapipe
-    from yolo_pose import extract_yolo_keypoints, get_model as get_yolo_model, normalize_yolo
+    from mediapipe_pose import extract_mediapipe_detections, get_model as get_mediapipe_model, normalize_mediapipe
+    from yolo_pose import extract_yolo_detections, get_model as get_yolo_model, normalize_yolo
     from normalize_skeleton import normalize_fused_sequence
+    from pose_sequence import PersonTracker, fix_outliers
 
 # ============== CONFIG ==============
 # Script nằm ở <repo>/preprocessing/ nhưng dataset & cache nằm ở <repo>/
@@ -89,6 +91,27 @@ def get_frame_paths(trial_dir: Path):
     return cam1, cam2
 
 
+def sequence_from_detections(detections_by_frame, n_kp, frame_size=None):
+    """Track the main person then fix short pose jumps. Returns (T, n_kp, 3)."""
+    T = len(detections_by_frame)
+    kps = np.zeros((T, n_kp, 3), dtype=np.float32)
+    tracker = PersonTracker(frame_size=frame_size)
+
+    for t, dets in enumerate(detections_by_frame):
+        tracker.update(dets, frame_size=frame_size)
+        main = tracker.select_main_track()
+        if main is None:
+            continue
+        kp = np.asarray(main.keypoints, dtype=np.float32)
+        if kp.ndim != 2 or kp.shape[0] == 0:
+            continue
+        n = min(n_kp, kp.shape[0])
+        c = min(3, kp.shape[1])
+        kps[t, :n, :c] = kp[:n, :c]
+
+    return fix_outliers(kps)
+
+
 def fuse_two_cameras(kp_cam1, kp_cam2):
     """
     Early Fusion: ghép keypoint theo axis=1 (song song, cùng timestamp)
@@ -128,17 +151,21 @@ def process_one_trial(args):
     # Model sẽ được load riêng trong từng worker
     if model_type == 'yolo':
         model = get_yolo_model()
-        kp1 = extract_yolo_keypoints(cam1_paths, model)
-        kp2 = extract_yolo_keypoints(cam2_paths, model)
+        det1 = extract_yolo_detections(cam1_paths, model)
+        det2 = extract_yolo_detections(cam2_paths, model)
+        n_kp = 17
     elif model_type == 'mediapipe':
         pose = get_mediapipe_model()
-        kp1 = extract_mediapipe_keypoints(cam1_paths, pose)
-        kp2 = extract_mediapipe_keypoints(cam2_paths, pose)
+        det1 = extract_mediapipe_detections(cam1_paths, pose)
+        det2 = extract_mediapipe_detections(cam2_paths, pose)
         pose.close()
+        n_kp = 33
     else:
         return {'status': 'skip', 'reason': f'unknown_model:{model_type}',
                 'subject_id': subject_id, 'act_id': act_id, 'trial_id': trial_id}
 
+    kp1 = sequence_from_detections(det1, n_kp=n_kp)
+    kp2 = sequence_from_detections(det2, n_kp=n_kp)
     fused = fuse_two_cameras(kp1, kp2)  # (T, n_kp*2, 3)
 
     # Normalize tung camera rieng (root pelvis + scale theo vai)

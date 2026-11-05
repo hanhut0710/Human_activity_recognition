@@ -23,6 +23,9 @@ import numpy as np
 import mediapipe as mp
 import matplotlib.pyplot as plt
 import matplotlib.gridspec as gridspec
+from preprocessing.extract_keypoint import sequence_from_detections
+from preprocessing.mediapipe_pose import extract_mediapipe_detections
+from preprocessing.yolo_pose import extract_yolo_detections
 
 # ============== SKELETON EDGES (giống file trước) ==============
 
@@ -314,6 +317,12 @@ def visualize_trial(trial_dir: Path, model_type='yolo', cols=4, max_frames=None,
     # FIX E: ẩn các axes trống khi n_show % cols != 0
     total_cells = n_rows * 2 * cols
     used_cells = n_show * 2
+
+    kp1_disp_list = []
+    kp2_disp_list = []
+
+    n_kp = 17 if model_type == 'yolo' else 33
+
     if used_cells < total_cells:
         for cell_idx in range(used_cells, total_cells):
             row_block = cell_idx // cols
@@ -323,54 +332,48 @@ def visualize_trial(trial_dir: Path, model_type='yolo', cols=4, max_frames=None,
             ax_empty.set_visible(False)
 
     try:
-        for plot_idx, frame_idx in enumerate(indices):
-            row_block = plot_idx // cols
-            col = plot_idx % cols
-            
-            # === Camera 1 ===
-            img1 = cv2.imread(str(cam1_frames[frame_idx]))
-            img1_resized = cv2.resize(img1, (target_w, target_h))
-            if model_type == 'yolo':
-                kp1 = extract_yolo_one_image(img1, model, conf_thresh=conf_thresh)
-                # Scale kp theo resize
-                kp1_disp = kp1.copy()
-                kp1_disp[:, 0] *= (target_w / img_w)
-                kp1_disp[:, 1] *= (target_h / img_h)
-            else:
-                kp1 = extract_mp_one_image(img1, pose, conf_thresh=conf_thresh)
-                kp1_disp = kp1.copy()
-                kp1_disp[:, 0] *= (target_w / img_w)
-                kp1_disp[:, 1] *= (target_h / img_h)
-            
-            ax1 = axes[row_block * 2, col]
-            draw_skeleton_on_ax(
-                ax1, img1_resized, kp1_disp, edges, conf_thresh=conf_thresh,
-                title=f"Cam1 F{frame_idx}"
+        if model_type == 'yolo':
+            kp1_disp_list = extract_yolo_detections(
+                [cam1_frames[i] for i in indices], model, conf=conf_thresh
             )
-            
-            # === Camera 2 ===
-            img2 = cv2.imread(str(cam2_frames[frame_idx]))
-            img2_resized = cv2.resize(img2, (target_w, target_h))
-            if model_type == 'yolo':
-                kp2 = extract_yolo_one_image(img2, model, conf_thresh=conf_thresh)
-                kp2_disp = kp2.copy()
-                kp2_disp[:, 0] *= (target_w / img_w)
-                kp2_disp[:, 1] *= (target_h / img_h)
-            else:
-                kp2 = extract_mp_one_image(img2, pose, conf_thresh=conf_thresh)
-                kp2_disp = kp2.copy()
-                kp2_disp[:, 0] *= (target_w / img_w)
-                kp2_disp[:, 1] *= (target_h / img_h)
-            
-            ax2 = axes[row_block * 2 + 1, col]
-            draw_skeleton_on_ax(
-                ax2, img2_resized, kp2_disp, edges, conf_thresh=conf_thresh,
-                title=f"Cam2 F{frame_idx}"
+            kp2_disp_list = extract_yolo_detections(
+                [cam2_frames[i] for i in indices], model, conf=conf_thresh
             )
+            # kp1_disp_list *= (np.array([target_w, target_h, 1.0])[None, None, :])  # scale to pixel
+            # kp2_disp_list *= (np.array([target_w, target_h, 1.0])[None, None, :])  # scale to pixel
+        else:
+            kp1_disp_list = extract_mediapipe_detections(
+                [cam1_frames[i] for i in indices], pose, conf=conf_thresh
+            )
+            kp2_disp_list = extract_mediapipe_detections(
+                [cam2_frames[i] for i in indices], pose, conf=conf_thresh
+            )
+            # kp1_disp_list *= (np.array([target_w, target_h, 1.0])[None, None, :])  # scale to pixel
+            # kp2_disp_list *= (np.array([target_w, target_h, 1.0])[None, None, :])  # scale to pixel
     finally:
         if model_type != 'yolo':
             pose.close()
-    
+    detections_cam1 = sequence_from_detections(kp1_disp_list, n_kp=n_kp)
+    detections_cam2 = sequence_from_detections(kp2_disp_list, n_kp=n_kp)
+
+    for plot_idx, frame_idx in enumerate(indices):
+        row_block = plot_idx // cols
+        col = plot_idx % cols
+        
+        ax1 = axes[row_block * 2, col]
+        ax2 = axes[row_block * 2 + 1, col]
+        
+        draw_skeleton_on_ax(
+            ax1, cv2.resize(cv2.imread(str(cam1_frames[frame_idx])), (target_w, target_h)),
+            detections_cam1[plot_idx], edges, conf_thresh=conf_thresh,
+            title=f"Cam1: {cam1_frames[frame_idx].name}"
+        )
+        draw_skeleton_on_ax(
+            ax2, cv2.resize(cv2.imread(str(cam2_frames[frame_idx])), (target_w, target_h)),
+            detections_cam2[plot_idx], edges, conf_thresh=conf_thresh,
+            title=f"Cam2: {cam2_frames[frame_idx].name}"
+        )
+
     # === Title sát mép trên, không chiếm axes ===
     title_str = (
         f"{trial_dir.parent.name}/{trial_dir.parent.parent.name}/{trial_dir.name}"
