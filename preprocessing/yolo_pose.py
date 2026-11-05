@@ -72,61 +72,68 @@ def extract_yolo_detections(image_paths, yolo_model, conf=0.25):
     if T == 0:
         return detections_by_frame
 
-    results = yolo_model(
-        image_paths,
-        verbose=False,
-        batch=T,
-        device=DEVICE,
-        conf=conf,
-        imgsz=IMAGE_SIZE,
-    )
+    BATCH_SIZE = 4
 
-    for t, r in enumerate(results):
-        if t >= T:
-            break
-        if r.keypoints is None or len(r.keypoints) == 0:
-            continue  # không có người trong frame
-        if r.boxes is None or r.boxes.xyxy is None or r.boxes.conf is None:
-            continue
+    for batch_start in range (0, T, BATCH_SIZE):
+        batch_paths = image_paths[batch_start:batch_start+BATCH_SIZE]
 
-        boxes = r.boxes.xyxy
-        confidences = r.boxes.conf
-        if hasattr(boxes, "cpu"):
-            boxes = boxes.cpu().numpy()
-        else:
-            boxes = np.asarray(boxes)
-        if hasattr(confidences, "cpu"):
-            confidences = confidences.cpu().numpy()
-        else:
-            confidences = np.asarray(confidences)
+        results = yolo_model(
+            batch_paths,
+            verbose=False,
+            batch=BATCH_SIZE,
+            device=DEVICE,
+            conf=conf,
+            imgsz=IMAGE_SIZE,
+        )
 
-        # Boxes và keypoints phải cùng thứ tự và cùng độ dài
-        num_detections = min(len(boxes), len(r.keypoints), len(confidences))
-        frame_detections = []
+        for result_idx, r in enumerate(results):
+            t = batch_start + result_idx
 
-        for i in range(num_detections):
-            kp_data = r.keypoints[i].data
-            if hasattr(kp_data, "cpu"):
-                kp_data = kp_data.cpu().numpy()
-            else:
-                kp_data = np.asarray(kp_data)
-
-            # Ultralytics co the tra (1, 17, 3) hoac (17, 3) cho mot nguoi
-            if kp_data.ndim == 3:
-                kp_data = kp_data[0]
-            if kp_data.shape != (17, 3):
+            if t >= T:
+                break
+            if r.keypoints is None or len(r.keypoints) == 0:
+                continue  # không có người trong frame
+            if r.boxes is None or r.boxes.xyxy is None or r.boxes.conf is None:
                 continue
 
-            bbox = tuple(float(value) for value in boxes[i])
-            frame_detections.append(
-                {
-                    "bbox": bbox,
-                    "keypoints": kp_data,
-                    "score": float(confidences[i]),
-                }
-            )
+            boxes = r.boxes.xyxy
+            confidences = r.boxes.conf
+            if hasattr(boxes, "cpu"):
+                boxes = boxes.cpu().numpy()
+            else:
+                boxes = np.asarray(boxes)
+            if hasattr(confidences, "cpu"):
+                confidences = confidences.cpu().numpy()
+            else:
+                confidences = np.asarray(confidences)
 
-        detections_by_frame[t] = frame_detections
+            # Boxes và keypoints phải cùng thứ tự và cùng độ dài
+            num_detections = min(len(boxes), len(r.keypoints), len(confidences))
+            frame_detections = []
+
+            for i in range(num_detections):
+                kp_data = r.keypoints[i].data
+                if hasattr(kp_data, "cpu"):
+                    kp_data = kp_data.cpu().numpy()
+                else:
+                    kp_data = np.asarray(kp_data)
+
+                # Ultralytics co the tra (1, 17, 3) hoac (17, 3) cho mot nguoi
+                if kp_data.ndim == 3:
+                    kp_data = kp_data[0]
+                if kp_data.shape != (17, 3):
+                    continue
+
+                bbox = tuple(float(value) for value in boxes[i])
+                frame_detections.append(
+                    {
+                        "bbox": bbox,
+                        "keypoints": kp_data,
+                        "score": float(confidences[i]),
+                    }
+                )
+
+            detections_by_frame[t] = frame_detections
 
     return detections_by_frame
 

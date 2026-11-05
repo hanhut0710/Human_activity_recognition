@@ -92,24 +92,56 @@ def get_frame_paths(trial_dir: Path):
 
 
 def sequence_from_detections(detections_by_frame, n_kp, frame_size=None):
-    """Track the main person then fix short pose jumps. Returns (T, n_kp, 3)."""
     T = len(detections_by_frame)
+
     kps = np.zeros((T, n_kp, 3), dtype=np.float32)
+
     tracker = PersonTracker(frame_size=frame_size)
 
+    # ID của người mục tiêu
+    target_track_id = None
+
     for t, dets in enumerate(detections_by_frame):
+
         tracker.update(dets, frame_size=frame_size)
-        main = tracker.select_main_track()
-        if main is None:
+
+        # Chỉ chọn target một lần ở frame đầu tiên có detection
+        if target_track_id is None:
+            main = tracker.select_main_track()
+
+            if main is None:
+                continue
+
+            target_track_id = main.id
+
+        # Tìm lại đúng track ID đã chọn
+        target = next(
+            (
+                track for track in tracker.tracks
+                if track.id == target_track_id
+            ),
+            None
+        )
+
+        if target is None:
             continue
-        kp = np.asarray(main.keypoints, dtype=np.float32)
+
+        # Nếu track không được match ở frame hiện tại,
+        # không sử dụng keypoints cũ
+        if not target.matched_this_frame:
+            continue
+
+        kp = np.asarray(target.keypoints, dtype=np.float32)
+
         if kp.ndim != 2 or kp.shape[0] == 0:
             continue
+
         n = min(n_kp, kp.shape[0])
         c = min(3, kp.shape[1])
+
         kps[t, :n, :c] = kp[:n, :c]
 
-    return fix_outliers(kps)
+    return kps
 
 
 def fuse_two_cameras(kp_cam1, kp_cam2):

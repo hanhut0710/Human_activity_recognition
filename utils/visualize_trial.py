@@ -318,8 +318,8 @@ def visualize_trial(trial_dir: Path, model_type='yolo', cols=4, max_frames=None,
     total_cells = n_rows * 2 * cols
     used_cells = n_show * 2
 
-    kp1_disp_list = []
-    kp2_disp_list = []
+    kp1_list = []
+    kp2_list = []
 
     n_kp = 17 if model_type == 'yolo' else 33
 
@@ -333,28 +333,42 @@ def visualize_trial(trial_dir: Path, model_type='yolo', cols=4, max_frames=None,
 
     try:
         if model_type == 'yolo':
-            kp1_disp_list = extract_yolo_detections(
-                [cam1_frames[i] for i in indices], model, conf=conf_thresh
+            kp1_list = extract_yolo_detections(
+                cam1_frames[:T_total], model, conf=conf_thresh
             )
-            kp2_disp_list = extract_yolo_detections(
-                [cam2_frames[i] for i in indices], model, conf=conf_thresh
+            kp2_list = extract_yolo_detections(
+                cam2_frames[:T_total], model, conf=conf_thresh
             )
-            # kp1_disp_list *= (np.array([target_w, target_h, 1.0])[None, None, :])  # scale to pixel
-            # kp2_disp_list *= (np.array([target_w, target_h, 1.0])[None, None, :])  # scale to pixel
         else:
-            kp1_disp_list = extract_mediapipe_detections(
-                [cam1_frames[i] for i in indices], pose, conf=conf_thresh
+            kp1_list = extract_mediapipe_detections(
+                cam1_frames[:T_total], pose, conf=conf_thresh
             )
-            kp2_disp_list = extract_mediapipe_detections(
-                [cam2_frames[i] for i in indices], pose, conf=conf_thresh
+            kp2_list = extract_mediapipe_detections(
+                cam2_frames[:T_total], pose, conf=conf_thresh
             )
-            # kp1_disp_list *= (np.array([target_w, target_h, 1.0])[None, None, :])  # scale to pixel
-            # kp2_disp_list *= (np.array([target_w, target_h, 1.0])[None, None, :])  # scale to pixel
     finally:
         if model_type != 'yolo':
             pose.close()
-    detections_cam1 = sequence_from_detections(kp1_disp_list, n_kp=n_kp)
-    detections_cam2 = sequence_from_detections(kp2_disp_list, n_kp=n_kp)
+    
+    detections_cam1_all = sequence_from_detections(kp1_list, n_kp=n_kp)
+    detections_cam2_all = sequence_from_detections(kp2_list, n_kp=n_kp)
+
+    detections_cam1 = detections_cam1_all[indices]
+    detections_cam2 = detections_cam2_all[indices]
+
+    kp1_scale = np.array([
+        target_w / img_w,
+        target_h / img_h,
+        1.0
+    ], dtype=np.float32)
+
+    kp2_scale = kp1_scale.copy()
+
+    for i in range(len(detections_cam1)):
+        detections_cam1[i] = detections_cam1[i] * kp1_scale
+
+    for i in range(len(detections_cam2)):
+        detections_cam2[i] = detections_cam2[i] * kp2_scale
 
     for plot_idx, frame_idx in enumerate(indices):
         row_block = plot_idx // cols
@@ -362,7 +376,7 @@ def visualize_trial(trial_dir: Path, model_type='yolo', cols=4, max_frames=None,
         
         ax1 = axes[row_block * 2, col]
         ax2 = axes[row_block * 2 + 1, col]
-        
+
         draw_skeleton_on_ax(
             ax1, cv2.resize(cv2.imread(str(cam1_frames[frame_idx])), (target_w, target_h)),
             detections_cam1[plot_idx], edges, conf_thresh=conf_thresh,

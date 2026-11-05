@@ -196,6 +196,7 @@ class Track:
     hits: int = 1
     misses: int = 0
     area: float = 0.0
+    matched_this_frame: bool = True  # True nếu track này được match với detection của frame hiện tại
 
 
 # ---------------------------------------------------------------------------
@@ -302,6 +303,10 @@ class PersonTracker:
         det_list = list(dets) if dets is not None else []
         frame_diag = self._resolve_frame_diag(frame_size)
 
+        # Mặc định tất cả track chưa được match trong frame hiện tại
+        for track in self._tracks:
+            track.matched_this_frame = False
+
         # Chuẩn hóa detection đầu vào
         prepared: List[Dict[str, Any]] = []
         for det in det_list:
@@ -367,12 +372,14 @@ class PersonTracker:
         for ti, di in matched_det_of_track.items():
             tr = self._tracks[ti]
             det = prepared[di]
+            
             tr.bbox = det["bbox"]
             tr.centroid = det["centroid"]
             tr.keypoints = det["keypoints"]
             tr.area = bbox_area(det["bbox"])
             tr.hits += 1
             tr.misses = 0
+            tr.matched_this_frame = True
 
         # 4. Track không được match -> misses += 1, giữ nếu misses <= max_misses
         survivors: List[Track] = []
