@@ -41,7 +41,7 @@ def extract_mediapipe_keypoints(image_paths, mp_pose):
     return kps
 
 
-def extract_mediapipe_detections(image_paths, mp_pose, conf=0.25):
+def extract_mediapipe_detections(image_paths, mp_pose, conf=0.20):
     """Extract every person detected by MediaPipe Pose in each frame.
 
     Returns one list per input image. Each detection contains a pixel-space

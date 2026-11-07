@@ -91,30 +91,39 @@ def get_frame_paths(trial_dir: Path):
     return cam1, cam2
 
 
-def sequence_from_detections(detections_by_frame, n_kp, frame_size=None):
+def sequence_from_detections(
+    detections_by_frame,
+    n_kp,
+    frame_size=None,
+    interpolate=False,
+    exclusion_zones=None,
+    relink_max_dist_ratio=0.25,
+):
     T = len(detections_by_frame)
 
     kps = np.zeros((T, n_kp, 3), dtype=np.float32)
 
-    tracker = PersonTracker(frame_size=frame_size)
+    tracker = PersonTracker(frame_size=frame_size, exclusion_zones=exclusion_zones)
 
     # ID của người mục tiêu
     target_track_id = None
+    last_valid_centroid = None
+
+    diag = None
+    if frame_size is not None and frame_size[0] > 0 and frame_size[1] > 0:
+        diag = float(np.hypot(frame_size[0], frame_size[1]))
 
     for t, dets in enumerate(detections_by_frame):
 
         tracker.update(dets, frame_size=frame_size)
 
-        # Chỉ chọn target một lần ở frame đầu tiên có detection
+        # 1. Chọn target ở frame đầu tiên có detection
         if target_track_id is None:
-            main = tracker.select_main_track()
+            main = tracker.select_main_track(frame_size=frame_size)
+            if main is not None:
+                target_track_id = main.id
 
-            if main is None:
-                continue
-
-            target_track_id = main.id
-
-        # Tìm lại đúng track ID đã chọn
+        # 2. Tìm track hiện tại của target
         target = next(
             (
                 track for track in tracker.tracks
@@ -122,6 +131,26 @@ def sequence_from_detections(detections_by_frame, n_kp, frame_size=None):
             ),
             None
         )
+
+        # 3. Re-link: nếu target bị mất (bị xoá do misses hoặc chưa match frame này)
+        # và đã từng có vị trí hợp lệ trước đó -> tìm track active gần vị trí cuối cùng nhất
+        if (target is None or not target.matched_this_frame) and last_valid_centroid is not None:
+            active_tracks = [tr for tr in tracker.tracks if tr.matched_this_frame]
+            if active_tracks:
+                candidates = []
+                max_relink_dist = (relink_max_dist_ratio * diag) if diag is not None else 80.0
+                for tr in active_tracks:
+                    # Không bao giờ re-link sang track đã từng đồng thời xuất hiện (co-existed)
+                    # với target vì đó là người khác trong phòng
+                    if not tracker.can_relink(target_track_id, tr.id):
+                        continue
+                    dist = float(np.linalg.norm(tr.centroid - last_valid_centroid))
+                    if dist <= max_relink_dist:
+                        candidates.append((dist, tr))
+                if candidates:
+                    candidates.sort(key=lambda x: x[0])
+                    target = candidates[0][1]
+                    target_track_id = target.id
 
         if target is None:
             continue
@@ -140,6 +169,10 @@ def sequence_from_detections(detections_by_frame, n_kp, frame_size=None):
         c = min(3, kp.shape[1])
 
         kps[t, :n, :c] = kp[:n, :c]
+        last_valid_centroid = target.centroid.copy()
+
+    if interpolate:
+        kps = fix_outliers(kps)
 
     return kps
 
@@ -156,6 +189,14 @@ def fuse_two_cameras(kp_cam1, kp_cam2):
     kp_cam2 = kp_cam2[:T]
     return np.concatenate([kp_cam1, kp_cam2], axis=1)
 
+def get_frame_size(image_path):
+    image = cv2.imread(str(image_path))
+
+    if image is None:
+        raise ValueError(f"Cannot read image: {image_path}")
+
+    h, w = image.shape[:2]
+    return (w, h)
 
 # ============== PROCESS ONE TRIAL ==============
 
@@ -180,6 +221,9 @@ def process_one_trial(args):
     cam1_paths = cam1_paths[:T]
     cam2_paths = cam2_paths[:T]
 
+    cam1_size = get_frame_size(cam1_paths[0])
+    cam2_size = get_frame_size(cam2_paths[0])
+
     # Model sẽ được load riêng trong từng worker
     if model_type == 'yolo':
         model = get_yolo_model()
@@ -196,8 +240,8 @@ def process_one_trial(args):
         return {'status': 'skip', 'reason': f'unknown_model:{model_type}',
                 'subject_id': subject_id, 'act_id': act_id, 'trial_id': trial_id}
 
-    kp1 = sequence_from_detections(det1, n_kp=n_kp)
-    kp2 = sequence_from_detections(det2, n_kp=n_kp)
+    kp1 = sequence_from_detections(det1, n_kp=n_kp, frame_size=cam1_size, interpolate=True)
+    kp2 = sequence_from_detections(det2, n_kp=n_kp, frame_size=cam2_size, interpolate=True)
     fused = fuse_two_cameras(kp1, kp2)  # (T, n_kp*2, 3)
 
     # Normalize tung camera rieng (root pelvis + scale theo vai)

@@ -227,19 +227,23 @@ class PersonTracker:
     def __init__(
         self,
         iou_thresh: float = 0.3,
-        centroid_thresh: float = 0.15,
-        max_misses: int = 5,
+        centroid_thresh: float = 0.25,
+        max_misses: int = 30,
         min_hits: int = 2,
         frame_size: Optional[Tuple[float, float]] = None,
+        exclusion_zones: Optional[Sequence[Tuple[float, float, float, float]]] = None,
     ) -> None:
         self.iou_thresh = float(iou_thresh)
         self.centroid_thresh = float(centroid_thresh)
         self.max_misses = int(max_misses)
         self.min_hits = int(min_hits)
         self.frame_size = tuple(frame_size) if frame_size is not None else None
+        self.exclusion_zones = list(exclusion_zones) if exclusion_zones is not None else None
 
         self._tracks: List[Track] = []
         self._next_id: int = 0
+        # Ghi nhận các cặp track id từng xuất hiện đồng thời trong cùng frame
+        self.coexisting_track_ids: Dict[int, Set[int]] = {}
 
     # -- properties ---------------------------------------------------------
 
@@ -281,6 +285,41 @@ class PersonTracker:
             area=area,
         )
 
+    def _is_excluded(self, centroid: np.ndarray, frame_size: Optional[Tuple[float, float]] = None) -> bool:
+        """Kiểm tra tâm detection có nằm trong vùng loại trừ (exclusion zone) không.
+        
+        exclusion_zones là danh sách tuple (x1, y1, x2, y2).
+        Hỗ trợ cả toạ độ chuẩn hoá [0.0, 1.0] hoặc toạ độ pixel tuyệt đối.
+        """
+        if not self.exclusion_zones:
+            return False
+        cx, cy = float(centroid[0]), float(centroid[1])
+        fs = frame_size if frame_size is not None else self.frame_size
+        for zone in self.exclusion_zones:
+            z_x1, z_y1, z_x2, z_y2 = zone
+            # Nếu zone ở toạ độ chuẩn hoá [0, 1] và biết frame_size
+            if max(z_x1, z_x2, z_y1, z_y2) <= 1.0 and fs is not None and fs[0] > 0 and fs[1] > 0:
+                norm_cx = cx / float(fs[0])
+                norm_cy = cy / float(fs[1])
+                if z_x1 <= norm_cx <= z_x2 and z_y1 <= norm_cy <= z_y2:
+                    return True
+            else:
+                # Toạ độ pixel
+                if z_x1 <= cx <= z_x2 and z_y1 <= cy <= z_y2:
+                    return True
+        return False
+
+    def can_relink(self, target_id: Optional[int], candidate_id: int) -> bool:
+        """Kiểm tra xem candidate_id có thể re-link thành target_id được không.
+
+        Nguyên lý: Hai track đã từng đồng thời xuất hiện (co-existed) trong cùng một frame
+        chắc chắn là hai cá thể khác nhau trong phòng, không bao giờ được re-link sang nhau.
+        """
+        if target_id is None or target_id == candidate_id:
+            return True
+        coexisting = self.coexisting_track_ids.get(target_id, set())
+        return candidate_id not in coexisting
+
     # -- main API -----------------------------------------------------------
 
     def update(
@@ -319,44 +358,56 @@ class PersonTracker:
                 # Không có bbox -> suy ra từ keypoints
                 raw_bbox = bbox_from_keypoints(keypoints)
             bbox = _as_bbox(raw_bbox)
+            centroid = bbox_centroid(bbox)
+
+            # Lọc bỏ detection nếu nằm trong vùng loại trừ (tuỳ biến khi deploy)
+            if self._is_excluded(centroid, frame_size):
+                continue
 
             prepared.append(
                 {
                     "bbox": bbox,
-                    "centroid": bbox_centroid(bbox),
+                    "centroid": centroid,
                     "keypoints": keypoints,
                     "score": float(det.get("score", 1.0)),
                 }
             )
 
         # 1. Thu thập các cặp (track, det) ứng viên
-        #    score = IoU nếu đạt ngưỡng IoU, ngược lại là điểm centroid (luôn < iou_thresh)
+        #    - Khớp bằng IoU có điểm >= 1.0 (ưu tiên tuyệt đối so với centroid).
+        #    - Khớp fallback bằng centroid có điểm trong khoảng (0, 1.0).
+        #    - Điểm centroid dựa trên khoảng cách Euclidean chuẩn hoá theo base_dist cố định
+        #      (tránh lỗi mẫu số bị phình to khiến track ở xa có điểm cao hơn track ở gần),
+        #      đồng thời ưu tiên track đang active liên tục (misses thấp) hơn track ngủ quên.
         candidates: List[Tuple[float, int, int]] = []
         for ti, tr in enumerate(self._tracks):
             track_diag = self._bbox_diag(tr.bbox)
-            if frame_diag is not None:
-                max_dist = self.centroid_thresh * frame_diag
-            else:
-                # Không biết kích thước frame -> dùng đường chéo bbox của track làm thang đo
-                max_dist = self.centroid_thresh * track_diag
+            base_dist = (self.centroid_thresh * frame_diag) if frame_diag is not None else (self.centroid_thresh * track_diag)
+            if base_dist <= 0:
+                continue
+
+            # Mở rộng nhẹ vùng tìm kiếm khi track bị miss (ví dụ lúc ngã nhanh), tối đa 5 misses
+            max_dist = base_dist * (1.0 + 0.1 * min(tr.misses, 5))
 
             for di, det in enumerate(prepared):
                 iou = bbox_iou(tr.bbox, det["bbox"])
                 if iou >= self.iou_thresh:
-                    # Khớp bằng IoU -> score chính là IoU
-                    candidates.append((iou, ti, di))
+                    # Ưu tiên khớp bằng IoU; nhẹ nhàng phạt nếu track bị miss
+                    miss_penalty = 1.0 / (1.0 + 0.05 * tr.misses)
+                    score = 1.0 + iou * miss_penalty  # Score trong khoảng [1.0, 2.0]
+                    candidates.append((score, ti, di))
                     continue
 
-                # Fallback bằng khoảng cách centroid (bỏ qua nếu thang đo = 0)
-                if max_dist <= 0:
-                    continue
+                # Fallback bằng khoảng cách centroid
                 dist = float(np.linalg.norm(tr.centroid - det["centroid"]))
                 if dist <= max_dist:
-                    ratio = max(0.0, 1.0 - dist / max_dist)
-                    # Luôn nhỏ hơn iou_thresh để ưu tiên khớp bằng IoU
-                    score = self.iou_thresh * 0.5 * ratio
+                    # Hàm đơn điệu giảm theo khoảng cách thực tế (chuẩn hoá theo base_dist)
+                    dist_factor = 1.0 / (1.0 + dist / base_dist)
+                    # Ưu tiên track đang active liên tục hơn track ngủ quên
+                    miss_factor = 1.0 / (1.0 + 0.15 * tr.misses)
+                    score = dist_factor * miss_factor  # Score trong khoảng (0, 1.0)
                     candidates.append((score, ti, di))
-
+    
         # 2. Sort theo score giảm dần rồi ghép greedy 1-1
         candidates.sort(key=lambda c: (-c[0], c[1], c[2]))
 
@@ -372,7 +423,7 @@ class PersonTracker:
         for ti, di in matched_det_of_track.items():
             tr = self._tracks[ti]
             det = prepared[di]
-            
+
             tr.bbox = det["bbox"]
             tr.centroid = det["centroid"]
             tr.keypoints = det["keypoints"]
@@ -380,6 +431,15 @@ class PersonTracker:
             tr.hits += 1
             tr.misses = 0
             tr.matched_this_frame = True
+
+        # Ghi nhận các track đồng thời xuất hiện (co-existence) trong frame này
+        matched_track_ids = [self._tracks[ti].id for ti in matched_det_of_track.keys()]
+        for tid_a in matched_track_ids:
+            if tid_a not in self.coexisting_track_ids:
+                self.coexisting_track_ids[tid_a] = set()
+            for tid_b in matched_track_ids:
+                if tid_a != tid_b:
+                    self.coexisting_track_ids[tid_a].add(tid_b)
 
         # 4. Track không được match -> misses += 1, giữ nếu misses <= max_misses
         survivors: List[Track] = []
@@ -402,21 +462,14 @@ class PersonTracker:
 
         return self.tracks
 
-    def select_main_track(self) -> Optional[Track]:
+    def select_main_track(self, frame_size: Optional[Tuple[float, float]] = None) -> Optional[Track]:
         """
         Chọn track chính (main subject) của frame hiện tại.
 
         Quy tắc:
             1. Ưu tiên các track đã "đủ tin cậy" (hits >= min_hits).
-            2. Trong nhóm đó, chọn track có **nhiều hits nhất** (lịch sử bền vững).
-            3. Tie-break bằng **area lớn hơn**.
-
-        Lưu ý quan trọng:
-            TUYỆT ĐỐI không dùng "bbox lớn nhất" làm tiêu chí chính. Việc chọn
-            theo diện tích là nguyên nhân gốc gây identity switch khi có 2 người
-            đứng gần nhau trong frame (người chạy qua làm đổi người chính). Ở đây
-            tiêu chí chính là **độ bền vững theo thời gian (hits)**, area chỉ
-            dùng làm tie-break khi hits bằng nhau.
+            2. Điểm số kết hợp độ bền vững (hits), vị trí trung tâm hành động (centrality),
+               và diện tích (area). Centrality giúp loại bỏ người quan sát ngồi ở rìa/nền.
 
         Returns:
             Track | None: track được chọn, None nếu không còn track nào.
@@ -427,13 +480,24 @@ class PersonTracker:
         confident = [t for t in self._tracks if t.hits >= self.min_hits]
         pool = confident if confident else self._tracks
 
-        # max() với key (hits, area) -> ưu tiên hits nhiều, tie-break area lớn
+        fs = frame_size if frame_size is not None else self.frame_size
+        if fs is not None and fs[0] > 0 and fs[1] > 0:
+            w, h = float(fs[0]), float(fs[1])
+            def score(t: Track) -> float:
+                cx, _ = t.centroid
+                dist_x = abs(cx - w / 2.0) / (w / 2.0)
+                centrality = max(0.0, 1.0 - dist_x)
+                return t.hits * 100.0 + centrality * 50.0 + (t.area / (w * h)) * 10.0
+            return max(pool, key=score)
+
+        # Fallback khi không biết frame size
         return max(pool, key=lambda t: (t.hits, t.area))
 
     def reset(self) -> None:
-        """Xoá toàn bộ state (tracks + id counter)."""
+        """Xoá toàn bộ state (tracks + id counter + coexisting history)."""
         self._tracks = []
         self._next_id = 0
+        self.coexisting_track_ids = {}
 
 
 # ---------------------------------------------------------------------------

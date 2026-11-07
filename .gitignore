@@ -6,3 +6,6 @@ credentials.json
 debug-*.log
 /.cursor
 */__pycache__/
+
+*/experiment/
+/notebook

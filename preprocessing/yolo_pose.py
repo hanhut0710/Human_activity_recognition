@@ -54,7 +54,7 @@ def extract_yolo_keypoints(image_paths, yolo_model):
     return kps
 
 
-def extract_yolo_detections(image_paths, yolo_model, conf=0.25):
+def extract_yolo_detections(image_paths, yolo_model, conf=0.20):
     """
     Extract every person detected in each image.
 

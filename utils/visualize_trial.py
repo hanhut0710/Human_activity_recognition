@@ -23,9 +23,11 @@ import numpy as np
 import mediapipe as mp
 import matplotlib.pyplot as plt
 import matplotlib.gridspec as gridspec
-from preprocessing.extract_keypoint import sequence_from_detections
+from preprocessing.extract_keypoint import sequence_from_detections, get_frame_size
+from preprocessing.pose_sequence import fix_outliers
 from preprocessing.mediapipe_pose import extract_mediapipe_detections
 from preprocessing.yolo_pose import extract_yolo_detections
+
 
 # ============== SKELETON EDGES (giống file trước) ==============
 
@@ -236,7 +238,8 @@ def visualize_image(img_path: Path, model_type='yolo', conf_thresh=0.25, output=
 
 
 def visualize_trial(trial_dir: Path, model_type='yolo', cols=4, max_frames=None,
-                    conf_thresh=0.25, output=None):
+                    conf_thresh=0.25, output=None, interpolate=None,
+                    exclusion_zones=None, relink_max_dist_ratio=0.25):
     """
     Visualize tất cả frame của trial (2 camera), ghép thành 1 figure lớn.
     """
@@ -249,6 +252,9 @@ def visualize_trial(trial_dir: Path, model_type='yolo', cols=4, max_frames=None,
                   if cam1_dir.is_dir() else []
     cam2_frames = sorted([p for p in cam2_dir.iterdir() if p.suffix.lower() in IMG_EXTS]) \
                   if cam2_dir.is_dir() else []
+
+    cam1_size = get_frame_size(cam1_frames[0]) if cam1_frames else None
+    cam2_size = get_frame_size(cam2_frames[0]) if cam2_frames else None
     
     if not cam1_frames or not cam2_frames:
         print(f"[ERROR] Missing camera. Cam1: {len(cam1_frames)}, Cam2: {len(cam2_frames)}")
@@ -314,22 +320,14 @@ def visualize_trial(trial_dir: Path, model_type='yolo', cols=4, max_frames=None,
     elif cols == 1:
         axes = axes.reshape(-1, 1)
 
-    # FIX E: ẩn các axes trống khi n_show % cols != 0
-    total_cells = n_rows * 2 * cols
-    used_cells = n_show * 2
-
-    kp1_list = []
-    kp2_list = []
-
-    n_kp = 17 if model_type == 'yolo' else 33
-
-    if used_cells < total_cells:
-        for cell_idx in range(used_cells, total_cells):
-            row_block = cell_idx // cols
-            col = cell_idx % cols
-            ax_empty = axes[row_block, col]
-            ax_empty.axis('off')
-            ax_empty.set_visible(False)
+    # Ẩn các axes trống khi n_show < n_rows * cols
+    for plot_idx in range(n_show, n_rows * cols):
+        row_block = plot_idx // cols
+        col = plot_idx % cols
+        axes[row_block * 2, col].axis('off')
+        axes[row_block * 2, col].set_visible(False)
+        axes[row_block * 2 + 1, col].axis('off')
+        axes[row_block * 2 + 1, col].set_visible(False)
 
     try:
         if model_type == 'yolo':
@@ -349,9 +347,20 @@ def visualize_trial(trial_dir: Path, model_type='yolo', cols=4, max_frames=None,
     finally:
         if model_type != 'yolo':
             pose.close()
+
+    do_interpolate = interpolate if interpolate is not None else (
+        output is not None and "with_interpolation" in str(output)
+    )
     
-    detections_cam1_all = sequence_from_detections(kp1_list, n_kp=n_kp)
-    detections_cam2_all = sequence_from_detections(kp2_list, n_kp=n_kp)
+    n_kp = 17 if model_type == 'yolo' else 33
+    detections_cam1_all = sequence_from_detections(
+        kp1_list, n_kp=n_kp, frame_size=cam1_size, interpolate=do_interpolate,
+        exclusion_zones=exclusion_zones, relink_max_dist_ratio=relink_max_dist_ratio,
+    )
+    detections_cam2_all = sequence_from_detections(
+        kp2_list, n_kp=n_kp, frame_size=cam2_size, interpolate=do_interpolate,
+        exclusion_zones=exclusion_zones, relink_max_dist_ratio=relink_max_dist_ratio,
+    )
 
     detections_cam1 = detections_cam1_all[indices]
     detections_cam2 = detections_cam2_all[indices]
@@ -390,8 +399,10 @@ def visualize_trial(trial_dir: Path, model_type='yolo', cols=4, max_frames=None,
 
     # === Title sát mép trên, không chiếm axes ===
     title_str = (
-        f"{trial_dir.parent.name}/{trial_dir.parent.parent.name}/{trial_dir.name}"
-        f"  |  {model_type}  |  {n_show}/{T_total} frames"
+        f"{trial_dir.parent.parent.name}/{trial_dir.parent.name}/{trial_dir.name}"
+        f"  |  {model_type}"
+        + (" (interpolated)" if do_interpolate else "")
+        + f"  |  {n_show}/{T_total} frames"
     )
     # FIX A: dùng fig.text thay vì suptitle để tránh bbox_inches='tight' tạo margin top
     fig.text(0.5, 0.985, title_str,
