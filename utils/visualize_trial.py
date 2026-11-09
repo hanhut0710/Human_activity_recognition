@@ -239,7 +239,8 @@ def visualize_image(img_path: Path, model_type='yolo', conf_thresh=0.25, output=
 
 def visualize_trial(trial_dir: Path, model_type='yolo', cols=4, max_frames=None,
                     conf_thresh=0.25, output=None, interpolate=None,
-                    exclusion_zones=None, relink_max_dist_ratio=0.25):
+                    exclusion_zones=None, relink_max_dist_ratio=0.25,
+                    rot_tta=True):
     """
     Visualize tất cả frame của trial (2 camera), ghép thành 1 figure lớn.
     """
@@ -330,19 +331,27 @@ def visualize_trial(trial_dir: Path, model_type='yolo', cols=4, max_frames=None,
         axes[row_block * 2 + 1, col].set_visible(False)
 
     try:
+        # - YOLO: bật fallback rot_tta cho cả Cam1 và Cam2 (đã bỏ qua người quan sát nền), dùng conf=0.05 khi detect
+        # - MediaPipe: chỉ áp dụng fallback rot_tta cho Cam1; Cam2 luôn tắt rot_tta (False)
         if model_type == 'yolo':
+            det_conf = min(float(conf_thresh), 0.05)
             kp1_list = extract_yolo_detections(
-                cam1_frames[:T_total], model, conf=conf_thresh
+                cam1_frames[:T_total], model, conf=det_conf, rot_tta=rot_tta,
+                exclusion_zones=exclusion_zones,
             )
             kp2_list = extract_yolo_detections(
-                cam2_frames[:T_total], model, conf=conf_thresh
+                cam2_frames[:T_total], model, conf=det_conf, rot_tta=rot_tta,
+                exclusion_zones=exclusion_zones,
             )
         else:
+            det_conf = min(float(conf_thresh), 0.15)
             kp1_list = extract_mediapipe_detections(
-                cam1_frames[:T_total], pose, conf=conf_thresh
+                cam1_frames[:T_total], pose, conf=det_conf, rot_tta=rot_tta,
+                exclusion_zones=exclusion_zones,
             )
             kp2_list = extract_mediapipe_detections(
-                cam2_frames[:T_total], pose, conf=conf_thresh
+                cam2_frames[:T_total], pose, conf=det_conf, rot_tta=False,
+                exclusion_zones=exclusion_zones,
             )
     finally:
         if model_type != 'yolo':

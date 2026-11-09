@@ -21,6 +21,8 @@ __all__ = [
     "Track",
     "PersonTracker",
     "bbox_iou",
+    "bbox_ios",
+    "nms_detections",
     "bbox_centroid",
     "bbox_area",
     "bbox_from_keypoints",
@@ -135,6 +137,85 @@ def bbox_iou(a: BBoxLike, b: BBoxLike) -> float:
         return 0.0
 
     return float(inter / union)
+
+
+def bbox_ios(a: BBoxLike, b: BBoxLike) -> float:
+    """Intersection over Smaller Area của 2 bbox xyxy.
+
+    Dùng để phát hiện một bbox nằm lọt bên trong hoặc trùng phần lớn
+    với bbox khác (ví dụ: phát hiện toàn thân và nửa thân cùng 1 người).
+    """
+    ba = _as_bbox(a)
+    bb = _as_bbox(b)
+    area_a = bbox_area(ba)
+    area_b = bbox_area(bb)
+    min_area = min(area_a, area_b)
+    if min_area <= 0.0:
+        return 0.0
+
+    ix1 = max(float(ba[0]), float(bb[0]))
+    iy1 = max(float(ba[1]), float(bb[1]))
+    ix2 = min(float(ba[2]), float(bb[2]))
+    iy2 = min(float(ba[3]), float(bb[3]))
+    iw = max(0.0, ix2 - ix1)
+    ih = max(0.0, iy2 - iy1)
+    return float((iw * ih) / min_area)
+
+
+def nms_detections(
+    dets: List[Dict[str, Any]],
+    iou_thresh: float = 0.3,
+    ios_thresh: float = 0.65,
+    dist_thresh: float = 25.0,
+) -> List[Dict[str, Any]]:
+    """Non-Maximum Suppression đa tiêu chí (IoU, IoS, khoảng cách centroid).
+
+    Dùng để loại bỏ các detection trùng lặp khi chạy đa góc xoay (Rotation TTA).
+    """
+    if not dets:
+        return []
+
+    sorted_dets = sorted(dets, key=lambda d: float(d.get("score", 0.0)), reverse=True)
+    kept: List[Dict[str, Any]] = []
+
+    for d in sorted_dets:
+        box = _as_bbox(d["bbox"])
+        cent = d.get("centroid")
+        if cent is None:
+            cent = bbox_centroid(box)
+        else:
+            cent = np.asarray(cent, dtype=np.float32)
+
+        overlap = False
+        for k in kept:
+            k_box = _as_bbox(k["bbox"])
+            k_cent = k.get("centroid")
+            if k_cent is None:
+                k_cent = bbox_centroid(k_box)
+            else:
+                k_cent = np.asarray(k_cent, dtype=np.float32)
+
+            iou = bbox_iou(box, k_box)
+            ios = bbox_ios(box, k_box)
+            dist = float(np.linalg.norm(cent - k_cent))
+            # Nếu cả 2 box đều là tư thế nằm sát sàn/đệm (cy > 175px, chiều cao box < 65px)
+            # và cách nhau < 90px theo phương ngang -> 2 nửa cơ thể của cùng 1 người đang nằm ngang
+            same_lying_body = (
+                float(cent[1]) > 175.0
+                and float(k_cent[1]) > 175.0
+                and (float(box[3]) - float(box[1])) < 65.0
+                and (float(k_box[3]) - float(k_box[1])) < 65.0
+                and abs(float(cent[1]) - float(k_cent[1])) < 25.0
+                and abs(float(cent[0]) - float(k_cent[0])) < 90.0
+            )
+            if iou >= iou_thresh or ios >= ios_thresh or dist < dist_thresh or same_lying_body:
+                overlap = True
+                break
+
+        if not overlap:
+            kept.append(d)
+
+    return kept
 
 
 def bbox_from_keypoints(kp: Any, conf_thresh: float = 0.3) -> np.ndarray:
@@ -386,8 +467,8 @@ class PersonTracker:
             if base_dist <= 0:
                 continue
 
-            # Mở rộng nhẹ vùng tìm kiếm khi track bị miss (ví dụ lúc ngã nhanh), tối đa 5 misses
-            max_dist = base_dist * (1.0 + 0.1 * min(tr.misses, 5))
+            # Mở rộng vùng tìm kiếm khi track bị miss (ví dụ lúc ngã nhanh hoặc bước ra/vào rìa ảnh)
+            max_dist = base_dist * (1.0 + 0.15 * min(tr.misses, 10))
 
             for di, det in enumerate(prepared):
                 iou = bbox_iou(tr.bbox, det["bbox"])

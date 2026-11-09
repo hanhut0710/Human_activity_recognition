@@ -98,6 +98,7 @@ def sequence_from_detections(
     interpolate=False,
     exclusion_zones=None,
     relink_max_dist_ratio=0.25,
+    max_gap=5,
 ):
     T = len(detections_by_frame)
 
@@ -172,7 +173,7 @@ def sequence_from_detections(
         last_valid_centroid = target.centroid.copy()
 
     if interpolate:
-        kps = fix_outliers(kps)
+        kps = fix_outliers(kps, max_gap=max_gap)
 
     return kps
 
@@ -208,7 +209,11 @@ def process_one_trial(args):
     - Fuse sớm
     - Trả về dict với metadata + keypoints array
     """
-    (subject_id, act_id, trial_id, trial_dir_str, model_type) = args
+    if len(args) >= 6:
+        (subject_id, act_id, trial_id, trial_dir_str, model_type, rot_tta) = args[:6]
+    else:
+        (subject_id, act_id, trial_id, trial_dir_str, model_type) = args[:5]
+        rot_tta = True
     trial_dir = Path(trial_dir_str)
 
     cam1_paths, cam2_paths = get_frame_paths(trial_dir)
@@ -225,15 +230,17 @@ def process_one_trial(args):
     cam2_size = get_frame_size(cam2_paths[0])
 
     # Model sẽ được load riêng trong từng worker
+    # - YOLO: bật fallback rot_tta cho cả Cam1 và Cam2 (đã tự bỏ qua người quan sát ở góc nền Cam2)
+    # - MediaPipe: chỉ bật fallback rot_tta cho Cam1; Cam2 luôn tắt rot_tta (False) để tránh co cụm skeleton
     if model_type == 'yolo':
         model = get_yolo_model()
-        det1 = extract_yolo_detections(cam1_paths, model)
-        det2 = extract_yolo_detections(cam2_paths, model)
+        det1 = extract_yolo_detections(cam1_paths, model, rot_tta=rot_tta)
+        det2 = extract_yolo_detections(cam2_paths, model, rot_tta=rot_tta)
         n_kp = 17
     elif model_type == 'mediapipe':
         pose = get_mediapipe_model()
-        det1 = extract_mediapipe_detections(cam1_paths, pose)
-        det2 = extract_mediapipe_detections(cam2_paths, pose)
+        det1 = extract_mediapipe_detections(cam1_paths, pose, rot_tta=rot_tta)
+        det2 = extract_mediapipe_detections(cam2_paths, pose, rot_tta=False)
         pose.close()
         n_kp = 33
     else:
@@ -265,12 +272,12 @@ def process_one_trial(args):
 
 # ============== MAIN ==============
 
-def extract_all(model_type='yolo', max_subjects=17, save=True):
+def extract_all(model_type='yolo', max_subjects=17, save=True, rot_tta=True):
     """
     Quét toàn bộ dataset và trích xuất keypoints.
     """
     print(f"\n{'='*60}")
-    print(f"Extract keypoints: model={model_type}")
+    print(f"Extract keypoints: model={model_type}, rot_tta={rot_tta}")
     print(f"Dataset: {DATASET_DIR}")
     print(f"{'='*60}\n")
 
@@ -301,7 +308,7 @@ def extract_all(model_type='yolo', max_subjects=17, save=True):
                     trial_id = int(trial_dir.name.replace('Trial', ''))
                 except ValueError:
                     continue
-                tasks.append((s, act_id, trial_id, str(trial_dir), model_type))
+                tasks.append((s, act_id, trial_id, str(trial_dir), model_type, rot_tta))
 
     print(f"Total trials to process: {len(tasks)}\n")
 
@@ -377,10 +384,14 @@ if __name__ == "__main__":
                         help='Pose model to use')
     parser.add_argument('--max_subjects', type=int, default=17,
                         help='Max subject ID to process')
+    parser.add_argument('--no_rot_tta', action='store_true',
+                        help='Disable Rotation Test-Time Augmentation')
     args = parser.parse_args()
 
+    use_rot_tta = not args.no_rot_tta
+
     if args.model == 'both':
-        extract_all(model_type='yolo', max_subjects=args.max_subjects)
-        extract_all(model_type='mediapipe', max_subjects=args.max_subjects)
+        extract_all(model_type='yolo', max_subjects=args.max_subjects, rot_tta=use_rot_tta)
+        extract_all(model_type='mediapipe', max_subjects=args.max_subjects, rot_tta=use_rot_tta)
     else:
-        extract_all(model_type=args.model, max_subjects=args.max_subjects)
+        extract_all(model_type=args.model, max_subjects=args.max_subjects, rot_tta=use_rot_tta)
