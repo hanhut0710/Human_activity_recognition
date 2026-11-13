@@ -1,11 +1,14 @@
+import torch
 import cv2
 import numpy as np
 from pathlib import Path
 from ultralytics import YOLO
-from .normalize_skeleton import normalize_skeleton
+
 try:
+    from .normalize_skeleton import normalize_skeleton
     from .pose_sequence import nms_detections
-except ImportError:
+except (ImportError, ValueError):
+    from normalize_skeleton import normalize_skeleton
     from pose_sequence import nms_detections
 
 
@@ -16,7 +19,7 @@ MODEL_NAME = MODEL_PATH / "yolo11m-pose.pt"
 DEVICE = "0"
 IMAGE_SIZE = 640
 
-def get_model(model_name=MODEL_NAME) -> YOLO:
+def get_model(model_name=MODEL_NAME, device=None) -> YOLO:
     return YOLO(model_name)
 
 def extract_yolo_keypoints(image_paths, yolo_model):
@@ -86,8 +89,9 @@ def extract_yolo_detections(
     yolo_model,
     conf=0.05,
     rot_tta=True,
-    batch_size=4,
+    batch_size=8,
     exclusion_zones=None,
+    device=None,
 ):
     """
     Extract every person detected in each image using YOLO-pose.
@@ -103,12 +107,14 @@ def extract_yolo_detections(
         yolo_model: loaded YOLO pose model
         conf: minimum detection confidence (default 0.05)
         rot_tta: boolean, bật xoay ảnh TTA để cứu các frame ngã
-        batch_size: số lượng ảnh xử lý cùng lúc (default 4)
+        batch_size: số lượng ảnh xử lý cùng lúc (default 8)
         exclusion_zones: optional list of (x1, y1, x2, y2) vùng loại trừ
+        device: '0' (GPU) hoặc 'cpu' (mặc định lấy theo DEVICE='0')
     Returns:
         list[list[dict]] with one list per frame. Each detection contains:
         {"bbox": (x1, y1, x2, y2), "keypoints": (17, 3), "score": float}
     """
+    dev = device if device is not None else DEVICE
     T = len(image_paths)
     detections_by_frame = [[] for _ in range(T)]
 
@@ -218,16 +224,18 @@ def extract_yolo_detections(
         batch_imgs = [cv2.imread(str(p)) for p in batch_paths]
         orig_shapes = [(im.shape[0], im.shape[1]) if im is not None else (224, 224) for im in batch_imgs]
 
-        # 1. Inference góc 0 độ chuẩn
-        res_norm = yolo_model(
-            batch_paths,
-            verbose=False,
-            batch=batch_size,
-            device=DEVICE,
-            conf=conf,
-            imgsz=IMAGE_SIZE,
-        )
-        norm_dets = _parse_yolo_results(res_norm, orig_shapes, rot_mode=0)
+        # 1. Inference góc 0 độ chuẩn với torch.no_grad() để giải phóng VRAM ngay lập tức
+        with torch.no_grad():
+            res_norm = yolo_model(
+                batch_paths,
+                verbose=False,
+                batch=batch_size,
+                device=dev,
+                conf=conf,
+                imgsz=IMAGE_SIZE,
+            )
+            norm_dets = _parse_yolo_results(res_norm, orig_shapes, rot_mode=0)
+            del res_norm
 
         # 2 & 3. Fallback Rotation TTA: kích hoạt khi góc 0° không bắt được người mục tiêu
         #        (bỏ qua người quan sát đứng cố định ở góc nền / exclusion_zones)
@@ -249,26 +257,30 @@ def extract_yolo_detections(
                 rot_conf = conf
 
                 imgs_cw = [cv2.rotate(batch_imgs[idx], cv2.ROTATE_90_CLOCKWISE) for idx in missed_indices]
-                res_cw = yolo_model(
-                    imgs_cw,
-                    verbose=False,
-                    batch=len(imgs_cw),
-                    device=DEVICE,
-                    conf=rot_conf,
-                    imgsz=IMAGE_SIZE,
-                )
-                cw_dets = _parse_yolo_results(res_cw, missed_shapes, rot_mode=1)
+                with torch.no_grad():
+                    res_cw = yolo_model(
+                        imgs_cw,
+                        verbose=False,
+                        batch=len(imgs_cw),
+                        device=dev,
+                        conf=rot_conf,
+                        imgsz=IMAGE_SIZE,
+                    )
+                    cw_dets = _parse_yolo_results(res_cw, missed_shapes, rot_mode=1)
+                    del res_cw
 
                 imgs_ccw = [cv2.rotate(batch_imgs[idx], cv2.ROTATE_90_COUNTERCLOCKWISE) for idx in missed_indices]
-                res_ccw = yolo_model(
-                    imgs_ccw,
-                    verbose=False,
-                    batch=len(imgs_ccw),
-                    device=DEVICE,
-                    conf=rot_conf,
-                    imgsz=IMAGE_SIZE,
-                )
-                ccw_dets = _parse_yolo_results(res_ccw, missed_shapes, rot_mode=2)
+                with torch.no_grad():
+                    res_ccw = yolo_model(
+                        imgs_ccw,
+                        verbose=False,
+                        batch=len(imgs_ccw),
+                        device=dev,
+                        conf=rot_conf,
+                        imgsz=IMAGE_SIZE,
+                    )
+                    ccw_dets = _parse_yolo_results(res_ccw, missed_shapes, rot_mode=2)
+                    del res_ccw
 
                 for m_pos, idx in enumerate(missed_indices):
                     H, W = orig_shapes[idx]
@@ -278,15 +290,17 @@ def extract_yolo_detections(
                     ]
                     if len(rot_candidates) == 0:
                         img_180 = cv2.rotate(batch_imgs[idx], cv2.ROTATE_180)
-                        res_180 = yolo_model(
-                            [img_180],
-                            verbose=False,
-                            batch=1,
-                            device=DEVICE,
-                            conf=rot_conf,
-                            imgsz=IMAGE_SIZE,
-                        )
-                        dets_180 = _parse_yolo_results(res_180, [(H, W)], rot_mode=3)
+                        with torch.no_grad():
+                            res_180 = yolo_model(
+                                [img_180],
+                                verbose=False,
+                                batch=1,
+                                device=dev,
+                                conf=rot_conf,
+                                imgsz=IMAGE_SIZE,
+                            )
+                            dets_180 = _parse_yolo_results(res_180, [(H, W)], rot_mode=3)
+                            del res_180
                         rot_candidates = [
                             det for det in dets_180[0]
                             if not _is_in_exclusion_or_observer_zone(det, W, H, exclusion_zones)
@@ -307,6 +321,10 @@ def extract_yolo_detections(
             if t >= T:
                 break
             detections_by_frame[t] = norm_dets[idx]
+
+        del batch_imgs
+        if torch.cuda.is_available() and batch_start % 64 == 0:
+            torch.cuda.empty_cache()
 
     return detections_by_frame
 

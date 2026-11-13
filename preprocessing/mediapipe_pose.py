@@ -4,25 +4,31 @@ import mediapipe as mp
 from pathlib import Path
 from mediapipe.tasks.python import vision
 from mediapipe.tasks import python
-from .normalize_skeleton import normalize_skeleton
 try:
+    from .normalize_skeleton import normalize_skeleton
     from .pose_sequence import nms_detections
-except ImportError:
+except (ImportError, ValueError):
+    from normalize_skeleton import normalize_skeleton
     from pose_sequence import nms_detections
 
 
 MODEL_PATH = Path(__file__).resolve().parent.parent / "models"
 
-if (MODEL_PATH / "pose_landmarker_heavy.task").exists():
-    MODEL_NAME = MODEL_PATH / "pose_landmarker_heavy.task"
-elif (MODEL_PATH / "pose_landmarker_full.task").exists():
+# Ưu tiên pose_landmarker_full.task để tăng tốc độ gấp 3-4 lần so với heavy mà vẫn giữ độ chuẩn xác cao
+if (MODEL_PATH / "pose_landmarker_full.task").exists():
     MODEL_NAME = MODEL_PATH / "pose_landmarker_full.task"
+elif (MODEL_PATH / "pose_landmarker_heavy.task").exists():
+    MODEL_NAME = MODEL_PATH / "pose_landmarker_heavy.task"
 else:
     MODEL_NAME = MODEL_PATH / "pose_landmarker_lite.task"
 
 
-def get_model(model_name=MODEL_NAME, min_detection_confidence=0.20, min_presence_confidence=0.20):
-    """Khởi tạo MediaPipe PoseLandmarker (ưu tiên bản heavy/full, ngưỡng mặc định 0.20)."""
+def get_model(
+    model_name=MODEL_NAME,
+    min_detection_confidence=0.20,
+    min_presence_confidence=0.20,
+):
+    """Khởi tạo MediaPipe PoseLandmarker."""
     base_options = python.BaseOptions(model_asset_path=str(model_name))
     options = vision.PoseLandmarkerOptions(
         base_options=base_options,
@@ -32,7 +38,6 @@ def get_model(model_name=MODEL_NAME, min_detection_confidence=0.20, min_presence
     )
 
     mediapipe_pose = vision.PoseLandmarker.create_from_options(options)
-
     return mediapipe_pose
 
 def extract_mediapipe_keypoints(image_paths, mp_pose):

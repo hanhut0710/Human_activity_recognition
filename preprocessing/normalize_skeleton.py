@@ -87,13 +87,26 @@ def get_scale(keypoints, ls_idx, rs_idx):
     return max(scale, 1e-6)
 
 
+def _is_frame_valid(keypoints: np.ndarray) -> bool:
+    """Kiểm tra frame có tọa độ hợp lệ (khác 0 và hữu hạn) hay không."""
+    if keypoints is None or keypoints.ndim != 2 or keypoints.shape[1] < 2:
+        return False
+    xy = keypoints[:, :2]
+    if not np.isfinite(xy).all():
+        return False
+    return float(np.abs(xy).sum()) > 1e-4
+
+
 def normalize_single_frame(keypoints, lh_idx, rh_idx, ls_idx, rs_idx):
     """
     Normalize 1 frame skeleton.
     keypoints: (n_kp, 3) với [x, y, conf]
-    Returns: (n_kp, 3) đã normalize x, y
+    Returns: (n_kp, 3) đã normalize x, y. Nếu frame rỗng/invalid thì trả về zeros.
     """
-    kp = keypoints.copy()
+    if not _is_frame_valid(keypoints):
+        return np.zeros_like(keypoints, dtype=np.float32)
+
+    kp = np.nan_to_num(keypoints.copy(), nan=0.0).astype(np.float32)
     root = get_root(kp, lh_idx, rh_idx, ls_idx, rs_idx)
     kp[:, :2] -= root
     
@@ -104,16 +117,18 @@ def normalize_single_frame(keypoints, lh_idx, rh_idx, ls_idx, rs_idx):
 
 def normalize_sequence(seq, indices, smooth=True):
     """
-    Normalize cả sequence.
+    Normalize cả sequence, bảo toàn zeros cho các frame bị mất người (invalid).
     seq: (T, n_kp, 3)
     indices: dict với left_hip, right_hip, left_shoulder, right_shoulder
     Returns: (T, n_kp, 3) đã normalize
     """
+    seq = np.nan_to_num(np.asarray(seq, dtype=np.float32), nan=0.0)
     T, n_kp, _ = seq.shape
-    normalized = np.zeros_like(seq)
+    normalized = np.zeros_like(seq, dtype=np.float32)
     
-    # Lưu root trajectory để smooth
-    roots = np.zeros((T, 2))
+    # Lưu root trajectory và trạng thái valid của từng frame
+    roots = np.zeros((T, 2), dtype=np.float32)
+    valid_mask = np.zeros(T, dtype=bool)
     
     lh_idx = indices['left_hip']
     rh_idx = indices['right_hip']
@@ -122,13 +137,23 @@ def normalize_sequence(seq, indices, smooth=True):
     
     for t in range(T):
         kp = seq[t]
-        normalized[t] = normalize_single_frame(kp, lh_idx, rh_idx, ls_idx, rs_idx)
-        roots[t] = get_root(kp, lh_idx, rh_idx, ls_idx, rs_idx)
+        if _is_frame_valid(kp):
+            valid_mask[t] = True
+            normalized[t] = normalize_single_frame(kp, lh_idx, rh_idx, ls_idx, rs_idx)
+            roots[t] = get_root(kp, lh_idx, rh_idx, ls_idx, rs_idx)
     
-    # Smooth root rồi normalize lại (optional)
-    if smooth and T > SMOOTH_WINDOW:
-        smooth_roots = uniform_filter1d(roots, size=SMOOTH_WINDOW, axis=0)
-        for t in range(T):
+    # Smooth root trên các frame hợp lệ rồi normalize lại (không làm bẩn frame invalid)
+    if smooth and T > SMOOTH_WINDOW and np.any(valid_mask):
+        valid_indices = np.where(valid_mask)[0]
+        roots_interp = roots.copy()
+        for dim in range(2):
+            roots_interp[:, dim] = np.interp(
+                np.arange(T),
+                valid_indices,
+                roots[valid_indices, dim],
+            )
+        smooth_roots = uniform_filter1d(roots_interp, size=SMOOTH_WINDOW, axis=0)
+        for t in valid_indices:
             kp = seq[t].copy()
             scale = get_scale(kp, ls_idx, rs_idx)
             kp[:, :2] = (kp[:, :2] - smooth_roots[t]) / scale
