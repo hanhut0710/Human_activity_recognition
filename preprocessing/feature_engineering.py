@@ -43,7 +43,7 @@ def rectify_single_camera(
 ) -> np.ndarray:
     """
     Sửa lỗi bùng nổ scale do vai bị trùng nhau ở góc nhìn nghiêng/ngã,
-    và xóa sạch khớp có độ tự tin thấp về 0.
+    và xóa sạch khớp có độ tự tin thấp về 0 (Vectorized NumPy).
 
     Args:
         kps_cam: (T, n_kp, 3) gồm [x, y, conf]
@@ -53,8 +53,19 @@ def rectify_single_camera(
     Returns:
         out_cam: (T, n_kp, 3) sạch scale và tọa độ ổn định
     """
-    T, n_kp, c = kps_cam.shape
-    out_cam = np.zeros_like(kps_cam, dtype=np.float32)
+    T, n_kp, _ = kps_cam.shape
+    if T == 0:
+        return np.zeros_like(kps_cam, dtype=np.float32)
+
+    out_cam = kps_cam.astype(np.float32, copy=True)
+    conf = out_cam[:, :, 2]
+    valid_kp = conf >= min_conf  # (T, n_kp)
+
+    # Khớp có conf thấp xem như không hợp lệ -> đưa tọa độ (x, y) về 0
+    out_cam[:, :, :2] = np.where(valid_kp[..., None], out_cam[:, :, :2], 0.0)
+
+    min_req = 3 if model_type == 'yolo' else 5
+    valid_frame = np.sum(valid_kp, axis=1) >= min_req  # (T,)
 
     if model_type == 'yolo':
         ls_idx, rs_idx = YOLO_JOINTS['left_shoulder'], YOLO_JOINTS['right_shoulder']
@@ -63,53 +74,46 @@ def rectify_single_camera(
         ls_idx, rs_idx = MP_JOINTS['left_shoulder'], MP_JOINTS['right_shoulder']
         lh_idx, rh_idx = MP_JOINTS['left_hip'], MP_JOINTS['right_hip']
 
-    for t in range(T):
-        frame = kps_cam[t].copy()
-        conf = frame[:, 2]
+    ls, rs = out_cam[:, ls_idx, :2], out_cam[:, rs_idx, :2]  # (T, 2)
+    lh, rh = out_cam[:, lh_idx, :2], out_cam[:, rh_idx, :2]  # (T, 2)
 
-        # Khớp có conf thấp xem như không hợp lệ -> đưa về 0
-        invalid_mask = conf < min_conf
-        frame[invalid_mask, :2] = 0.0
+    ls_ok, rs_ok = valid_kp[:, ls_idx], valid_kp[:, rs_idx]
+    lh_ok, rh_ok = valid_kp[:, lh_idx], valid_kp[:, rh_idx]
 
-        # Nếu cả frame hầu như không có khớp nào tin cậy
-        if np.sum(~invalid_mask) < (3 if model_type == 'yolo' else 5):
-            out_cam[t] = 0.0
-            continue
+    sh_valid = ls_ok & rs_ok
+    hip_valid = lh_ok & rh_ok
 
-        # Tính độ rộng vai và độ dài thân trên hệ tọa độ hiện tại
-        ls, rs = frame[ls_idx, :2], frame[rs_idx, :2]
-        lh, rh = frame[lh_idx, :2], frame[rh_idx, :2]
+    sh_dist = np.where(sh_valid, np.linalg.norm(ls - rs, axis=-1), 0.0)
 
-        sh_valid = (conf[ls_idx] >= min_conf) and (conf[rs_idx] >= min_conf)
-        hip_valid = (conf[lh_idx] >= min_conf) and (conf[rh_idx] >= min_conf)
+    sh_mid = np.where(
+        sh_valid[:, None],
+        0.5 * (ls + rs),
+        np.where(ls_ok[:, None], ls, rs),
+    )
+    hip_mid = np.where(
+        hip_valid[:, None],
+        0.5 * (lh + rh),
+        np.where(lh_ok[:, None], lh, rh),
+    )
 
-        sh_dist = np.linalg.norm(ls - rs) if sh_valid else 0.0
+    torso_ok = (ls_ok | rs_ok) & (lh_ok | rh_ok)
+    torso_len = np.where(torso_ok, np.linalg.norm(sh_mid - hip_mid, axis=-1), 0.0)
 
-        sh_mid = (ls + rs) / 2.0 if sh_valid else (ls if conf[ls_idx] >= min_conf else rs)
-        hip_mid = (lh + rh) / 2.0 if hip_valid else (lh if conf[lh_idx] >= min_conf else rh)
+    robust_scale = np.maximum(np.maximum(sh_dist, torso_len), 1e-3).astype(np.float32)  # (T,)
 
-        torso_len = 0.0
-        if (conf[ls_idx] >= min_conf or conf[rs_idx] >= min_conf) and \
-           (conf[lh_idx] >= min_conf or conf[rh_idx] >= min_conf):
-            torso_len = np.linalg.norm(sh_mid - hip_mid)
-
-        # Scale bền vững: ưu tiên torso_len hoặc sh_dist
-        robust_scale = max(sh_dist, torso_len, 1e-3)
-
-        # Chuẩn hóa lại tỷ lệ và kẹp giá trị
-        # Vì phép chia trước đó là x / sh_dist_cũ, nên chia tiếp cho robust_scale
-        # sẽ đưa khoảng cách vai hoặc thân về mức ~1.0
-        frame[:, :2] = frame[:, :2] / robust_scale
-        frame[:, :2] = np.clip(frame[:, :2], -clip_val, clip_val)
-
-        out_cam[t] = frame
-
+    out_cam[:, :, :2] = np.clip(
+        out_cam[:, :, :2] / robust_scale[:, None, None],
+        -clip_val,
+        clip_val,
+    )
+    out_cam[:, :, :2] = np.where(valid_kp[..., None], out_cam[:, :, :2], 0.0)
+    out_cam[~valid_frame] = 0.0
     return out_cam
 
 
 def compute_velocity(kps: np.ndarray, min_conf: float = MIN_KP_CONF) -> np.ndarray:
     """
-    Tính vận tốc tức thời giữa 2 frame liên tiếp:
+    Tính vận tốc tức thời giữa 2 frame liên tiếp (Vectorized NumPy):
     dx_t = x_t - x_{t-1}, dy_t = y_t - y_{t-1}.
     Nếu frame t hoặc t-1 không hợp lệ -> gán dx = 0, dy = 0.
 
@@ -125,11 +129,9 @@ def compute_velocity(kps: np.ndarray, min_conf: float = MIN_KP_CONF) -> np.ndarr
         return vel
 
     valid_mask = kps[:, :, 2] >= min_conf  # (T, V)
-
-    for t in range(1, T):
-        both_valid = valid_mask[t] & valid_mask[t - 1]
-        vel[t, both_valid, 0] = kps[t, both_valid, 0] - kps[t - 1, both_valid, 0]
-        vel[t, both_valid, 1] = kps[t, both_valid, 1] - kps[t - 1, both_valid, 1]
+    both_valid = valid_mask[1:] & valid_mask[:-1]  # (T-1, V)
+    diff = kps[1:, :, :2] - kps[:-1, :, :2]        # (T-1, V, 2)
+    vel[1:] = np.where(both_valid[..., None], diff, 0.0)
 
     # Kẹp vận tốc để tránh bước nhảy bất thường
     vel = np.clip(vel, -3.0, 3.0)
@@ -142,7 +144,7 @@ def extract_body_level_features(
     min_conf: float = MIN_KP_CONF,
 ) -> np.ndarray:
     """
-    Trích xuất 4 đặc trưng hình học cấp cơ thể rất nhạy với hiện tượng ngã:
+    Trích xuất 4 đặc trưng hình học cấp cơ thể rất nhạy với hiện tượng ngã (Vectorized NumPy):
     1. orientation_angle: Góc nghiêng thân người [-1, 1]
     2. angular_velocity: Tốc độ thay đổi góc nghiêng [-1, 1]
     3. aspect_ratio: Tỉ lệ width/height của bounding box các khớp hợp lệ
@@ -155,6 +157,8 @@ def extract_body_level_features(
     """
     T, n_kp, _ = kps_cam.shape
     feats = np.zeros((T, 4), dtype=np.float32)
+    if T == 0:
+        return feats
 
     if model_type == 'yolo':
         ls_idx, rs_idx = YOLO_JOINTS['left_shoulder'], YOLO_JOINTS['right_shoulder']
@@ -163,60 +167,54 @@ def extract_body_level_features(
         ls_idx, rs_idx = MP_JOINTS['left_shoulder'], MP_JOINTS['right_shoulder']
         lh_idx, rh_idx = MP_JOINTS['left_hip'], MP_JOINTS['right_hip']
 
-    prev_angle = None
-    prev_cy = None
+    conf = kps_cam[:, :, 2]
+    valid_idx = conf >= min_conf  # (T, n_kp)
+    n_valid = np.sum(valid_idx, axis=1)
+    valid_frame = n_valid >= 3  # (T,)
 
-    for t in range(T):
-        frame = kps_cam[t]
-        conf = frame[:, 2]
-        valid_idx = conf >= min_conf
+    # 1. Orientation Angle & Angular Velocity (Trục nối Vai -> Hông)
+    sh_ok = (conf[:, ls_idx] >= min_conf) | (conf[:, rs_idx] >= min_conf)
+    hip_ok = (conf[:, lh_idx] >= min_conf) | (conf[:, rh_idx] >= min_conf)
+    both_ok = valid_frame & sh_ok & hip_ok
 
-        if np.sum(valid_idx) < 3:
-            prev_angle = None
-            prev_cy = None
-            continue
+    sh_pt = 0.5 * (kps_cam[:, ls_idx, :2] + kps_cam[:, rs_idx, :2])
+    hip_pt = 0.5 * (kps_cam[:, lh_idx, :2] + kps_cam[:, rh_idx, :2])
+    vec = hip_pt - sh_pt
 
-        # 1. Orientation Angle (Trục nối Vai -> Hông)
-        sh_ok = (conf[ls_idx] >= min_conf) or (conf[rs_idx] >= min_conf)
-        hip_ok = (conf[lh_idx] >= min_conf) or (conf[rh_idx] >= min_conf)
+    angle = np.where(both_ok, np.arctan2(vec[:, 1], vec[:, 0]) / np.pi, 0.0).astype(np.float32)
+    ang_vel = np.zeros(T, dtype=np.float32)
+    if T > 1:
+        pair_ok = both_ok[1:] & both_ok[:-1]
+        d_ang = angle[1:] - angle[:-1]
+        d_ang = np.where(d_ang > 1.0, d_ang - 2.0, np.where(d_ang < -1.0, d_ang + 2.0, d_ang))
+        ang_vel[1:] = np.where(pair_ok, d_ang, 0.0)
 
-        angle = 0.0
-        ang_vel = 0.0
-        if sh_ok and hip_ok:
-            sh_pt = 0.5 * (frame[ls_idx, :2] + frame[rs_idx, :2])
-            hip_pt = 0.5 * (frame[lh_idx, :2] + frame[rh_idx, :2])
-            vec = hip_pt - sh_pt  # Hướng từ vai xuống hông
-            # atan2(dy, dx) / pi
-            angle = float(np.arctan2(vec[1], vec[0]) / np.pi)
+    # 2. Aspect Ratio (Width / Height)
+    x_coords = kps_cam[:, :, 0]
+    y_coords = kps_cam[:, :, 1]
+    x_min = np.min(np.where(valid_idx, x_coords, np.inf), axis=1)
+    x_max = np.max(np.where(valid_idx, x_coords, -np.inf), axis=1)
+    y_min = np.min(np.where(valid_idx, y_coords, np.inf), axis=1)
+    y_max = np.max(np.where(valid_idx, y_coords, -np.inf), axis=1)
 
-            if prev_angle is not None:
-                ang_vel = angle - prev_angle
-                # Xử lý xoay vòng quanh mốc biên -pi/pi
-                if ang_vel > 1.0:
-                    ang_vel -= 2.0
-                elif ang_vel < -1.0:
-                    ang_vel += 2.0
-            prev_angle = angle
-        else:
-            prev_angle = None
+    w = np.where(valid_frame, x_max - x_min, 0.0)
+    h = np.where(valid_frame, y_max - y_min, 0.0)
+    aspect_ratio = np.where(valid_frame, w / (h + 1e-4), 0.0).astype(np.float32)
 
-        # 2. Aspect Ratio (Width / Height)
-        pts = frame[valid_idx, :2]
-        w = float(np.max(pts[:, 0]) - np.min(pts[:, 0]))
-        h = float(np.max(pts[:, 1]) - np.min(pts[:, 1]))
-        aspect_ratio = float(w / (h + 1e-4))
+    # 3. Vertical Centroid Speed
+    cy = np.where(
+        valid_frame,
+        np.sum(np.where(valid_idx, y_coords, 0.0), axis=1) / np.maximum(n_valid, 1),
+        0.0,
+    ).astype(np.float32)
+    vert_speed = np.zeros(T, dtype=np.float32)
+    if T > 1:
+        vert_speed[1:] = np.where(valid_frame[1:] & valid_frame[:-1], cy[1:] - cy[:-1], 0.0)
 
-        # 3. Vertical Centroid Speed
-        cy = float(np.mean(pts[:, 1]))
-        vert_speed = 0.0
-        if prev_cy is not None:
-            vert_speed = cy - prev_cy
-        prev_cy = cy
-
-        feats[t, 0] = np.clip(angle, -1.0, 1.0)
-        feats[t, 1] = np.clip(ang_vel, -1.0, 1.0)
-        feats[t, 2] = np.clip(aspect_ratio, 0.0, 5.0)
-        feats[t, 3] = np.clip(vert_speed, -2.0, 2.0)
+    feats[:, 0] = np.clip(angle, -1.0, 1.0)
+    feats[:, 1] = np.clip(ang_vel, -1.0, 1.0)
+    feats[:, 2] = np.clip(aspect_ratio, 0.0, 5.0)
+    feats[:, 3] = np.clip(vert_speed, -2.0, 2.0)
 
     return feats
 
