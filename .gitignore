@@ -8,4 +8,4 @@ debug-*.log
 */__pycache__/
 
 */experiment/
-/notebook
+/notebook/experiment_*/
