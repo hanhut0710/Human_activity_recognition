@@ -3,7 +3,6 @@ alembic==1.18.3
 annotated-doc==0.0.4
 annotated-types==0.7.0
 anyio==4.12.1
-asttokens @ file:///home/conda/feedstock_root/build_artifacts/asttokens_1783975656336/work
 autoviz==0.1.905
 bcrypt==4.0.1
 blis==1.3.3
@@ -13,20 +12,15 @@ cffi==2.0.0
 charset-normalizer==3.5.2
 click==8.5.0
 cloudpathlib==0.23.0
-colorama @ file:///home/conda/feedstock_root/build_artifacts/colorama_1733218098505/work
-comm @ file:///home/conda/feedstock_root/build_artifacts/bld/rattler-build_comm_1753453984/work
 confection==0.1.5
 contourpy==1.4.0
 cryptography==46.0.5
 cycler==0.12.1
 cymem==2.0.13
-debugpy @ file:///D:/bld/bld/rattler-build_debugpy_1789745263/work
 dnspython==2.8.0
 ecdsa==0.19.1
 email-validator==2.3.0
 emoji==2.15.0
-en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl#sha256=1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85
-executing @ file:///home/conda/feedstock_root/build_artifacts/executing_1791894581174/work
 fastapi==0.128.3
 fastapi-cli==0.0.20
 fastapi-cloud-cli==0.11.0
@@ -34,7 +28,6 @@ fastar==0.8.0
 filelock==4.1.1
 flatbuffers==25.12.19
 fonttools==4.66.1
-fr_core_news_sm @ https://github.com/explosion/spacy-models/releases/download/fr_core_news_sm-3.8.0/fr_core_news_sm-3.8.0-py3-none-any.whl#sha256=7d6ad14cd5078e53147bfbf70fb9d433c6a3865b695fda2657140bbc59a27e29
 fsspec==2026.9.0
 google-api-core==2.29.0
 google-api-python-client==2.188.0
@@ -54,15 +47,9 @@ httpx2==2.13.1
 huggingface_hub==2.2.0
 idna==3.20
 importlib_resources==6.5.2
-ipykernel @ file:///D:/bld/bld/rattler-build_ipykernel_1790707935/work
-ipython @ file:///D:/bld/bld/rattler-build_ipython_1788260382/work
-ipython_pygments_lexers @ file:///home/conda/feedstock_root/build_artifacts/ipython_pygments_lexers_1737123620466/work
-jedi @ file:///home/conda/feedstock_root/build_artifacts/bld/rattler-build_jedi_1791846014/work
 Jinja2==3.1.6
 joblib==1.6.0
 jupyter-server==1.24.0
-jupyter_client @ file:///home/conda/feedstock_root/build_artifacts/bld/rattler-build_jupyter_client_1787929615/work
-jupyter_core @ file:///D:/bld/bld/rattler-build_jupyter_core_1760643889/work
 jupyterlab==3.1.12
 kiwisolver==1.5.1
 liac-arff==2.5.0
@@ -70,7 +57,6 @@ Mako==1.3.10
 markdown-it-py==4.0.0
 MarkupSafe==3.0.3
 matplotlib==3.11.2
-matplotlib-inline @ file:///home/conda/feedstock_root/build_artifacts/matplotlib-inline_1778264321245/work
 mdurl==0.1.2
 mediapipe==1.1.0
 mlxtend==0.25.0
@@ -78,7 +64,6 @@ mpmath==1.3.0
 murmurhash==1.0.15
 narwhals==2.26.0
 nbclassic==0.5.6
-nest-asyncio2 @ file:///home/conda/feedstock_root/build_artifacts/bld/rattler-build_nest-asyncio2_1790240046/work
 networkx==3.7
 numpy==1.26.4
 nvidia-ml-py==13.615.71
@@ -89,20 +74,15 @@ opentelemetry-api==1.45.1
 packaging==26.3
 pandas==3.0.6
 pandas-dq==1.29
-parso @ file:///home/conda/feedstock_root/build_artifacts/bld/rattler-build_parso_1777722955/work
 passlib==1.7.4
 pillow==12.3.0
-platformdirs @ file:///home/conda/feedstock_root/build_artifacts/bld/rattler-build_platformdirs_1791727231/work
 playwright==1.62.0
 polars==2.0.0
 polars-runtime-32==2.0.0
 preshed==3.0.12
-prompt_toolkit @ file:///home/conda/feedstock_root/build_artifacts/prompt-toolkit_1785160527032/work
 proto-plus==1.27.0
 protobuf==6.33.6
-psutil @ file:///D:/bld/bld/rattler-build_psutil_1789682050/work
 psycopg2-binary==2.9.11
-pure_eval @ file:///home/conda/feedstock_root/build_artifacts/pure_eval_1789159354067/work
 pyamg==5.3.0
 pyasn1==0.6.4
 pyasn1_modules==0.4.2
@@ -116,14 +96,10 @@ pyee==13.0.1
 Pygments==2.19.2
 pyparsing==3.3.3
 pypdf==6.20.0
-python-dateutil @ file:///home/conda/feedstock_root/build_artifacts/bld/rattler-build_python-dateutil_1751104122/work
 python-dotenv==1.2.1
 python-jose==3.5.0
 python-multipart==0.0.22
-pywin32 @ file:///D:/bld/bld/rattler-build_pywin32_1789685718/work
-PyYAML==6.0.3
-pyzmq @ file:///D:/bld/bld/rattler-build_pyzmq_1789730188/work
-requests==2.34.2
+PyYAML==6.0.3requests==2.34.2
 rich==14.3.2
 rich-toolkit==0.18.1
 rignore==0.7.6
@@ -140,7 +116,6 @@ spacy-legacy==3.0.12
 spacy-loggers==1.0.5
 SQLAlchemy==2.0.46
 srsly==2.5.2
-stack_data @ file:///home/conda/feedstock_root/build_artifacts/stack_data_1733569443808/work
 starlette==0.52.1
 sweetviz==2.3.1
 sympy==1.14.0
@@ -150,9 +125,7 @@ torch==2.2.2+cu118
 torchaudio==2.2.2+cu118
 torchtext==0.17.2
 torchvision==0.17.2+cu118
-tornado @ file:///D:/bld/tornado_1789911001518/work
 tqdm==4.70.1
-traitlets @ file:///home/conda/feedstock_root/build_artifacts/bld/rattler-build_traitlets_1785761789/work
 truststore==0.10.4
 typer==0.21.1
 typer-slim==0.20.0
@@ -167,7 +140,6 @@ uvicorn==0.40.0
 wasabi==1.1.3
 watchdog==6.0.0
 watchfiles==1.1.1
-wcwidth @ file:///D:/bld/bld/rattler-build_wcwidth_1791194558/work
 weasel==0.4.3
 websockets==16.0
 wheel==0.47.0
