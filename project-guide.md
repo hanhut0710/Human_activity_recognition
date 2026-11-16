@@ -2,7 +2,7 @@
 **Dự án:** Human Activity Recognition & Fall Detection (UP-Fall Dataset)  
 **Phân công:**
 - **Tuấn:** Huấn luyện mô hình (Training), Tinh chỉnh siêu tham số và Thực nghiệm đánh giá (Evaluation & Ablation Study trên 4 tổ hợp mô hình).
-- **Minh:** Xây dựng ứng dụng Demo Real-time bằng FastAPI (Backend) và Streamlit (Frontend).
+- **Minh:** Xây dựng ứng dụng Demo Real-time bằng FastAPI (Backend) và Streamlit (Frontend). yes sir
 
 ---
 
