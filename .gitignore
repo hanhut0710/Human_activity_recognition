@@ -9,3 +9,7 @@ debug-*.log
 
 */experiment/
 /notebook/experiment_*/
+.venv/
+venv/
+__pycache__/
+*.pyc
