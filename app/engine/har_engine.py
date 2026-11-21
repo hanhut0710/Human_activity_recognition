@@ -49,6 +49,7 @@ from models.BiLSTM.bilstm import HARBiLSTM, build_model, load_checkpoint
 from preprocessing.extract_keypoint import get_frame_paths, is_pose_valid
 from preprocessing.feature_engineering import extract_features, rectify_single_camera
 from preprocessing.pose_sequence import PersonTracker, nms_detections
+from preprocessing.normalize_skeleton import normalize_fused_sequence
 
 
 # ==================== EXPERIMENT COMBO SPECS ====================
@@ -193,11 +194,13 @@ def resolve_checkpoint_path(
     """Find the best matching checkpoint .pt path on disk, or return None if absent."""
     if checkpoint_name:
         candidate = Path(checkpoint_name)
-        if candidate.is_file():
+        if not candidate.is_absolute():
+            if Path(candidate.name) != candidate:
+                raise ValueError("checkpoint_name must be a checkpoint filename.")
+            candidate = CHECKPOINT_BILSTM_DIR / candidate
+        if candidate.is_file() and candidate.suffix.lower() == ".pt":
             return candidate
-        in_dir = CHECKPOINT_BILSTM_DIR / checkpoint_name
-        if in_dir.is_file():
-            return in_dir
+        raise FileNotFoundError(f"Checkpoint not found: {candidate.name}")
 
     spec = COMBO_SPECS.get(_combo_key(model_type, use_fe))
     if spec:
@@ -234,6 +237,13 @@ def load_bilstm_model(
             "window_size": int(meta.get("window_size", WINDOW_SIZE)),
             "input_dim": int(meta.get("input_dim", model.input_dim)),
         }
+        expected_dim = (FEATURE_DIMS if use_fe else RAW_FEATURE_DIMS)[model_type]
+        if meta_out["model_type"] != model_type or meta_out["use_fe"] != use_fe:
+            raise ValueError("Checkpoint does not match the selected model_type/use_fe combination.")
+        if meta_out["input_dim"] != expected_dim:
+            raise ValueError(
+                f"Checkpoint input dimension {meta_out['input_dim']} does not match expected {expected_dim}."
+            )
         return model, meta_out, True, ckpt_path.name
 
     model = build_model(model_type=model_type, use_fe=use_fe).to(device)
@@ -339,7 +349,7 @@ def fuse_pose_frame(
     model_type: str = "yolo",
 ) -> np.ndarray:
     """
-    Fuse normalized single-frame skeletons from Camera 1 and Camera 2.
+    Fuse single-frame pixel-space skeletons from Camera 1 and Camera 2.
     For single-camera inputs (webcam / file), Camera 2 is zero-padded.
     """
     n_kp = 17 if model_type == "yolo" else 33
@@ -603,9 +613,8 @@ class OnlineCameraProcessor:
             return np.zeros((self.n_kp, 3), dtype=np.float32), None, None
 
         self.last_valid_centroid = target.centroid.copy()
-        kp_norm = self._normalize_fn(candidate)
         bbox = tuple(float(v) for v in target.bbox)
-        return kp_norm.astype(np.float32), candidate, bbox
+        return candidate, candidate, bbox
 
 
 # ==================== OPENCV RENDERING & HUD ====================
@@ -889,10 +898,19 @@ class HAREngine:
         )
 
         # Checkpoint metadata overrides config so feature dimensions always stay aligned
+        if meta["model_type"] != config.model_type or bool(meta["use_fe"]) != config.use_fe:
+            raise ValueError(
+                "Selected checkpoint does not match the chosen model_type/use_fe combination."
+            )
+        expected_dim = (FEATURE_DIMS if config.use_fe else RAW_FEATURE_DIMS)[config.model_type]
+        if int(meta["input_dim"]) != expected_dim:
+            raise ValueError(
+                f"Checkpoint input dimension {meta['input_dim']} does not match expected {expected_dim}."
+            )
         resolved_cfg = EngineConfig(**asdict(config))
-        resolved_cfg.model_type = meta["model_type"]
-        resolved_cfg.use_fe = meta["use_fe"]
         window_size = int(meta["window_size"])
+        if window_size <= 0:
+            raise ValueError("Checkpoint window_size must be positive.")
 
         with self._lock:
             self._model = model
@@ -928,7 +946,7 @@ class HAREngine:
         """Signal background worker to stop and wait briefly for clean shutdown."""
         self._stop_event.set()
         if self._thread is not None and self._thread.is_alive():
-            self._thread.join(timeout=3.0)
+            self._thread.join(timeout=30.0)
         self._thread = None
         with self._lock:
             self._is_running = False
@@ -1048,8 +1066,10 @@ class HAREngine:
             pred_cls = CLASSES[best_idx]
             pred_prob = float(norm_probs[best_idx])
             if fall_prob >= self._config.fall_threshold:
+                if (now - self._last_fall_alert_ts) > self._config.alert_hold_sec:
+                    self._last_fall_log_ts = 0.0
                 self._last_fall_alert_ts = now
-                if (now - self._last_fall_log_ts) >= 2.0:
+                if (now - self._last_fall_log_ts) >= self._config.alert_hold_sec:
                     self._last_fall_log_ts = now
                     self._fall_logs.insert(
                         0,
@@ -1144,9 +1164,9 @@ class HAREngine:
         total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) if cfg.source_type == "file" else 0
         with self._lock:
             self._total_frames = max(0, total_frames)
-
-        target_dt = (1.0 / cfg.target_fps) if (cfg.source_type == "file" and cfg.target_fps > 0) else 0.0
+        target_dt = (1.0 / cfg.target_fps) if cfg.target_fps > 0 else 0.0
         ema_fps = 0.0
+        idx = 0
 
         try:
             while not self._stop_event.is_set():
@@ -1158,15 +1178,25 @@ class HAREngine:
                         processor.reset_tracker()
                         with self._lock:
                             self._frame_idx = 0
+                            self._pose_buffer.clear()
+                            self._ema_probs.fill(0.0)
+                            self._raw_probs.fill(0.0)
+                            self._attn_weights.fill(0.0)
+                            self._last_fall_alert_ts = 0.0
+                            self._last_fall_log_ts = 0.0
                         continue
                     break
 
-                kp_norm, kp_pixel, bbox = processor.process_frame(frame)
-                pose_frame = fuse_pose_frame(kp_norm, cam2_norm=None, model_type=cfg.model_type)
+                kp_pixel, _, bbox = processor.process_frame(frame)
+                pose_frame = fuse_pose_frame(kp_pixel, cam2_norm=None, model_type=cfg.model_type)
+                pose_window = np.asarray(list(self._pose_buffer) + [pose_frame], dtype=np.float32)
+                pose_frame = normalize_fused_sequence(
+                    pose_window, model_type=cfg.model_type, smooth=False
+                )[-1]
 
                 with self._lock:
-                    snapshot = self._push_pose_and_infer(pose_frame)
                     self._frame_idx += 1
+                    snapshot = self._push_pose_and_infer(pose_frame)
 
                 draw_skeleton_on_frame(frame, kp_pixel, model_type=cfg.model_type, bbox=bbox)
                 self._publish_frame(frame, snapshot)

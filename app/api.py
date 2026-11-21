@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from pathlib import Path
+import os
 import shutil
 import sys
 import tempfile
@@ -17,6 +18,7 @@ import time
 from typing import Any, Dict, Literal, Optional
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -32,6 +34,8 @@ from app.engine.har_engine import EngineConfig, HAREngine, get_available_catalog
 # ==================== REQUEST SCHEMAS ====================
 
 class StartRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
     source_type: Literal["webcam", "file", "upfall_trial"] = "upfall_trial"
     model_type: Literal["yolo", "mediapipe"] = "yolo"
     use_fe: bool = True
@@ -79,6 +83,11 @@ app.add_middleware(
 )
 
 
+def _copy_upload(source: Any, destination: Path) -> None:
+    with destination.open("wb") as output:
+        shutil.copyfileobj(source, output)
+
+
 # ==================== MJPEG STREAM GENERATOR ====================
 
 def _mjpeg_frame_generator():
@@ -112,6 +121,12 @@ def catalog() -> Dict[str, Any]:
 @app.post("/start")
 @app.post("/api/start")
 def start_stream(req: StartRequest) -> Dict[str, Any]:
+    if req.source_type == "file":
+        if not req.video_path or not Path(req.video_path).is_file():
+            raise HTTPException(status_code=400, detail="A valid video_path is required for file sources.")
+    if req.source_type == "upfall_trial" and not req.trial_key and req.split not in {"train", "valid", "test"}:
+        raise HTTPException(status_code=400, detail="A valid UP-Fall split or trial_key is required.")
+
     try:
         cfg = EngineConfig(
             source_type=req.source_type,
@@ -174,10 +189,19 @@ def clear_logs() -> Dict[str, str]:
 @app.post("/api/upload_video")
 async def upload_video(file: UploadFile = File(...)) -> Dict[str, str]:
     suffix = Path(file.filename or "video.mp4").suffix or ".mp4"
-    dest = UPLOAD_TMP_DIR / f"uploaded_{int(time.time())}{suffix}"
-    with dest.open("wb") as f_out:
-        shutil.copyfileobj(file.file, f_out)
-    return {"video_path": str(dest), "filename": file.filename or dest.name}
+    if suffix.lower() not in {".mp4", ".avi", ".mov", ".mkv", ".webm"}:
+        raise HTTPException(status_code=415, detail="Unsupported video format.")
+
+    dest = UPLOAD_TMP_DIR / f"uploaded_{time.time_ns()}{suffix.lower()}"
+    try:
+        await run_in_threadpool(_copy_upload, file.file, dest)
+    except OSError as exc:
+        dest.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail="Could not store uploaded video.") from exc
+    finally:
+        await file.close()
+
+    return {"video_path": str(dest), "filename": Path(file.filename or dest.name).name}
 
 
 if __name__ == "__main__":

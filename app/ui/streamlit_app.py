@@ -10,6 +10,7 @@ Streamlit Web Dashboard for Real-time Human Activity Recognition & Fall Detectio
 
 from __future__ import annotations
 
+import html
 import os
 from pathlib import Path
 import sys
@@ -401,7 +402,7 @@ def render_alert_banner() -> None:
         return
 
     if tel.get("last_error"):
-        st.error(f"Engine Error: {tel['last_error']}")
+        st.error(f"Engine Error: {html.escape(str(tel['last_error']))}")
 
     if tel.get("is_fall_alert"):
         fall_pct = tel.get("fall_prob", 0.0) * 100.0
