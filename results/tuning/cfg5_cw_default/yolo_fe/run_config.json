@@ -1,0 +1,57 @@
+{
+  "combo_name": "yolo_fe",
+  "display_name": "YOLO (With FE)",
+  "model_type": "yolo",
+  "use_fe": true,
+  "input_dim": 178,
+  "hidden_dim": 128,
+  "num_layers": 2,
+  "num_classes": 7,
+  "use_attention": true,
+  "window_size": 36,
+  "classes": [
+    "fall",
+    "walking",
+    "standing",
+    "sitting",
+    "picking_up",
+    "jumping",
+    "lying"
+  ],
+  "device": "cuda",
+  "smoke_test": false,
+  "n_train_windows": 12757,
+  "n_val_windows": 5212,
+  "param_counts": {
+    "total": 716039,
+    "trainable": 716039
+  },
+  "checkpoint_path": "results/tuning/cfg5_cw_default/yolo_fe/tune_yolo_fe.pt",
+  "hyperparameters": {
+    "optimizer": "AdamW",
+    "lr": 0.001,
+    "weight_decay": 0.0001,
+    "scheduler": "CosineAnnealingLR",
+    "t_max": 25,
+    "label_smoothing": 0.05,
+    "max_grad_norm": 1.0,
+    "batch_size": 64,
+    "epochs": 25,
+    "patience": 10,
+    "seed": 42,
+    "num_workers": 0,
+    "use_class_weights": true,
+    "class_weights": [
+      0.966806,
+      0.942798,
+      0.989375,
+      0.914874,
+      1.424886,
+      0.9341,
+      0.971962
+    ],
+    "use_amp": false,
+    "dropout": 0.3,
+    "bidirectional": true
+  }
+}

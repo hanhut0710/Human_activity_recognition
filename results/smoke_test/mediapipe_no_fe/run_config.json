@@ -1,0 +1,49 @@
+{
+  "combo_name": "mediapipe_no_fe",
+  "display_name": "MediaPipe (No FE)",
+  "model_type": "mediapipe",
+  "use_fe": false,
+  "input_dim": 198,
+  "hidden_dim": 128,
+  "num_layers": 2,
+  "num_classes": 7,
+  "use_attention": true,
+  "window_size": 36,
+  "classes": [
+    "fall",
+    "walking",
+    "standing",
+    "sitting",
+    "picking_up",
+    "jumping",
+    "lying"
+  ],
+  "device": "cuda",
+  "smoke_test": true,
+  "n_train_windows": 15158,
+  "n_val_windows": 5212,
+  "param_counts": {
+    "total": 718599,
+    "trainable": 718599
+  },
+  "checkpoint_path": "results/smoke_test/mediapipe_no_fe/smoke_bilstm_mediapipe_no_fe.pt",
+  "hyperparameters": {
+    "optimizer": "AdamW",
+    "lr": 0.001,
+    "weight_decay": 0.0001,
+    "scheduler": "CosineAnnealingLR",
+    "t_max": 2,
+    "label_smoothing": 0.05,
+    "max_grad_norm": 1.0,
+    "batch_size": 64,
+    "epochs": 2,
+    "patience": 15,
+    "seed": 42,
+    "num_workers": 0,
+    "use_class_weights": false,
+    "class_weights": null,
+    "use_amp": false,
+    "dropout": 0.3,
+    "bidirectional": true
+  }
+}

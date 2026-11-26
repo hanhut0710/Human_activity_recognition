@@ -1,0 +1,85 @@
+{
+  "combo_name": "yolo_no_fe",
+  "display_name": "YOLO (No FE)",
+  "model_type": "yolo",
+  "use_fe": false,
+  "input_dim": 102,
+  "smoke_test": false,
+  "seed": 42,
+  "device": "cuda",
+  "epochs_completed": 12,
+  "max_epochs": 25,
+  "stopped_early": true,
+  "best_epoch": 2,
+  "best_val_macro_f1": 0.6816342260338325,
+  "best_val_accuracy": 0.72831926323868,
+  "best_val_loss": 1.0181775936600985,
+  "best_epoch_train_loss": 0.6350901400387043,
+  "best_epoch_train_macro_f1": 0.8393954651395924,
+  "mean_grad_norm": 3.3658832960386147,
+  "max_grad_norm_observed": 5.6434852812863605,
+  "total_train_time_sec": 47.55243530000007,
+  "mean_epoch_time_sec": 3.9617804750005234,
+  "param_counts": {
+    "total": 706311,
+    "trainable": 706311
+  },
+  "checkpoint_path": "results/tuning/cfg6_cw_wd_1e3/yolo_no_fe/tune_yolo_no_fe.pt",
+  "alias_checkpoint_path": null,
+  "reload_verification": {
+    "reloaded_ok": true,
+    "logits_shape": [
+      2,
+      7
+    ],
+    "attn_shape": [
+      2,
+      36
+    ],
+    "checkpoint_meta_keys": [
+      "classes",
+      "epoch",
+      "hidden_dim",
+      "input_dim",
+      "model_state_dict",
+      "model_type",
+      "num_classes",
+      "num_layers",
+      "seed",
+      "training_hyperparameters",
+      "use_attention",
+      "use_fe",
+      "val_accuracy",
+      "val_loss",
+      "val_macro_f1",
+      "window_size"
+    ]
+  },
+  "hyperparameters": {
+    "optimizer": "AdamW",
+    "lr": 0.001,
+    "weight_decay": 0.001,
+    "scheduler": "CosineAnnealingLR",
+    "t_max": 25,
+    "label_smoothing": 0.05,
+    "max_grad_norm": 1.0,
+    "batch_size": 64,
+    "epochs": 25,
+    "patience": 10,
+    "seed": 42,
+    "num_workers": 0,
+    "use_class_weights": true,
+    "class_weights": [
+      0.505233,
+      1.120242,
+      1.175586,
+      1.087062,
+      1.693064,
+      1.109907,
+      1.154895
+    ],
+    "use_amp": false,
+    "dropout": 0.3,
+    "bidirectional": true
+  }
+}

@@ -1,0 +1,77 @@
+{
+  "combo_name": "mediapipe_no_fe",
+  "display_name": "MediaPipe (No FE)",
+  "model_type": "mediapipe",
+  "use_fe": false,
+  "input_dim": 198,
+  "smoke_test": true,
+  "seed": 42,
+  "device": "cuda",
+  "epochs_completed": 2,
+  "max_epochs": 2,
+  "stopped_early": false,
+  "best_epoch": 2,
+  "best_val_macro_f1": 0.3082571745019446,
+  "best_val_accuracy": 0.4375,
+  "best_val_loss": 1.829300731420517,
+  "best_epoch_train_loss": 1.8564948439598083,
+  "best_epoch_train_macro_f1": 0.24463234976904108,
+  "mean_grad_norm": 0.32073521614074707,
+  "max_grad_norm_observed": 0.3912964314222336,
+  "total_train_time_sec": 0.5056043000004138,
+  "mean_epoch_time_sec": 0.24393305000012333,
+  "param_counts": {
+    "total": 718599,
+    "trainable": 718599
+  },
+  "checkpoint_path": "results/smoke_test/mediapipe_no_fe/smoke_bilstm_mediapipe_no_fe.pt",
+  "alias_checkpoint_path": null,
+  "reload_verification": {
+    "reloaded_ok": true,
+    "logits_shape": [
+      2,
+      7
+    ],
+    "attn_shape": [
+      2,
+      36
+    ],
+    "checkpoint_meta_keys": [
+      "classes",
+      "epoch",
+      "hidden_dim",
+      "input_dim",
+      "model_state_dict",
+      "model_type",
+      "num_classes",
+      "num_layers",
+      "seed",
+      "training_hyperparameters",
+      "use_attention",
+      "use_fe",
+      "val_accuracy",
+      "val_loss",
+      "val_macro_f1",
+      "window_size"
+    ]
+  },
+  "hyperparameters": {
+    "optimizer": "AdamW",
+    "lr": 0.001,
+    "weight_decay": 0.0001,
+    "scheduler": "CosineAnnealingLR",
+    "t_max": 2,
+    "label_smoothing": 0.05,
+    "max_grad_norm": 1.0,
+    "batch_size": 64,
+    "epochs": 2,
+    "patience": 15,
+    "seed": 42,
+    "num_workers": 0,
+    "use_class_weights": false,
+    "class_weights": null,
+    "use_amp": false,
+    "dropout": 0.3,
+    "bidirectional": true
+  }
+}

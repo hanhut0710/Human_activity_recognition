@@ -1,0 +1,697 @@
+{
+  "alignment": {
+    "aligned": true,
+    "reference_combo": "yolo_no_fe",
+    "counts": {
+      "yolo_no_fe": 3501,
+      "yolo_fe": 3501,
+      "mediapipe_no_fe": 3501,
+      "mediapipe_fe": 3501
+    },
+    "mismatches": []
+  },
+  "metrics_comparison": [
+    {
+      "combo_id": 1,
+      "combo_name": "yolo_no_fe",
+      "display_name": "YOLO (No FE)",
+      "model_type": "yolo",
+      "use_fe": false,
+      "input_dim": 102,
+      "num_params": 706311,
+      "best_epoch": 11,
+      "val_macro_f1_pct": 70.3634,
+      "overall_accuracy_pct": 81.5481,
+      "macro_precision_pct": 78.8238,
+      "macro_recall_pct": 78.736,
+      "macro_f1_pct": 75.4805,
+      "fall_precision_pct": 72.007,
+      "fall_recall_pct": 84.8548,
+      "fall_f1_pct": 77.9048,
+      "num_test_samples": 3501
+    },
+    {
+      "combo_id": 2,
+      "combo_name": "yolo_fe",
+      "display_name": "YOLO (With FE)",
+      "model_type": "yolo",
+      "use_fe": true,
+      "input_dim": 178,
+      "num_params": 716039,
+      "best_epoch": 20,
+      "val_macro_f1_pct": 79.2545,
+      "overall_accuracy_pct": 90.6884,
+      "macro_precision_pct": 91.885,
+      "macro_recall_pct": 87.8343,
+      "macro_f1_pct": 89.4729,
+      "fall_precision_pct": 71.6216,
+      "fall_recall_pct": 76.971,
+      "fall_f1_pct": 74.2,
+      "num_test_samples": 3501
+    },
+    {
+      "combo_id": 3,
+      "combo_name": "mediapipe_no_fe",
+      "display_name": "MediaPipe (No FE)",
+      "model_type": "mediapipe",
+      "use_fe": false,
+      "input_dim": 198,
+      "num_params": 718599,
+      "best_epoch": 21,
+      "val_macro_f1_pct": 70.1649,
+      "overall_accuracy_pct": 73.0077,
+      "macro_precision_pct": 73.1214,
+      "macro_recall_pct": 70.5371,
+      "macro_f1_pct": 67.2166,
+      "fall_precision_pct": 54.3657,
+      "fall_recall_pct": 68.4647,
+      "fall_f1_pct": 60.6061,
+      "num_test_samples": 3501
+    },
+    {
+      "combo_id": 4,
+      "combo_name": "mediapipe_fe",
+      "display_name": "MediaPipe (With FE)",
+      "model_type": "mediapipe",
+      "use_fe": true,
+      "input_dim": 338,
+      "num_params": 736519,
+      "best_epoch": 15,
+      "val_macro_f1_pct": 70.9163,
+      "overall_accuracy_pct": 80.4913,
+      "macro_precision_pct": 77.4853,
+      "macro_recall_pct": 77.6145,
+      "macro_f1_pct": 76.0053,
+      "fall_precision_pct": 58.3181,
+      "fall_recall_pct": 66.1826,
+      "fall_f1_pct": 62.0019,
+      "num_test_samples": 3501
+    }
+  ],
+  "confusion_matrices_counts": {
+    "yolo_no_fe": [
+      [
+        409,
+        2,
+        0,
+        0,
+        5,
+        0,
+        66
+      ],
+      [
+        7,
+        631,
+        0,
+        5,
+        18,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        425,
+        0,
+        220,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        658,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        22,
+        0,
+        66,
+        0,
+        0
+      ],
+      [
+        0,
+        2,
+        147,
+        0,
+        0,
+        171,
+        0
+      ],
+      [
+        152,
+        0,
+        0,
+        0,
+        0,
+        0,
+        495
+      ]
+    ],
+    "yolo_fe": [
+      [
+        371,
+        5,
+        3,
+        0,
+        0,
+        0,
+        103
+      ],
+      [
+        0,
+        651,
+        0,
+        7,
+        0,
+        1,
+        2
+      ],
+      [
+        0,
+        0,
+        645,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        658,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        24,
+        0,
+        64,
+        0,
+        0
+      ],
+      [
+        0,
+        34,
+        0,
+        0,
+        0,
+        286,
+        0
+      ],
+      [
+        147,
+        0,
+        0,
+        0,
+        0,
+        0,
+        500
+      ]
+    ],
+    "mediapipe_no_fe": [
+      [
+        330,
+        3,
+        1,
+        0,
+        0,
+        0,
+        148
+      ],
+      [
+        18,
+        638,
+        0,
+        0,
+        0,
+        0,
+        5
+      ],
+      [
+        4,
+        16,
+        324,
+        8,
+        292,
+        0,
+        1
+      ],
+      [
+        0,
+        0,
+        0,
+        658,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        24,
+        0,
+        62,
+        2,
+        0
+      ],
+      [
+        0,
+        1,
+        69,
+        0,
+        98,
+        152,
+        0
+      ],
+      [
+        255,
+        0,
+        0,
+        0,
+        0,
+        0,
+        392
+      ]
+    ],
+    "mediapipe_fe": [
+      [
+        319,
+        0,
+        3,
+        2,
+        0,
+        0,
+        158
+      ],
+      [
+        1,
+        648,
+        0,
+        0,
+        3,
+        0,
+        9
+      ],
+      [
+        0,
+        29,
+        536,
+        3,
+        77,
+        0,
+        0
+      ],
+      [
+        0,
+        1,
+        0,
+        657,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        11,
+        0,
+        69,
+        8,
+        0
+      ],
+      [
+        0,
+        23,
+        128,
+        0,
+        0,
+        169,
+        0
+      ],
+      [
+        227,
+        0,
+        0,
+        0,
+        0,
+        0,
+        420
+      ]
+    ]
+  },
+  "confusion_matrices_normalized": {
+    "yolo_no_fe": [
+      [
+        0.848548,
+        0.004149,
+        0.0,
+        0.0,
+        0.010373,
+        0.0,
+        0.136929
+      ],
+      [
+        0.01059,
+        0.954614,
+        0.0,
+        0.007564,
+        0.027231,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.658915,
+        0.0,
+        0.341085,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.25,
+        0.0,
+        0.75,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.00625,
+        0.459375,
+        0.0,
+        0.0,
+        0.534375,
+        0.0
+      ],
+      [
+        0.23493,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.76507
+      ]
+    ],
+    "yolo_fe": [
+      [
+        0.76971,
+        0.010373,
+        0.006224,
+        0.0,
+        0.0,
+        0.0,
+        0.213693
+      ],
+      [
+        0.0,
+        0.984871,
+        0.0,
+        0.01059,
+        0.0,
+        0.001513,
+        0.003026
+      ],
+      [
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.272727,
+        0.0,
+        0.727273,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.10625,
+        0.0,
+        0.0,
+        0.0,
+        0.89375,
+        0.0
+      ],
+      [
+        0.227202,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.772798
+      ]
+    ],
+    "mediapipe_no_fe": [
+      [
+        0.684647,
+        0.006224,
+        0.002075,
+        0.0,
+        0.0,
+        0.0,
+        0.307054
+      ],
+      [
+        0.027231,
+        0.965204,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.007564
+      ],
+      [
+        0.006202,
+        0.024806,
+        0.502326,
+        0.012403,
+        0.452713,
+        0.0,
+        0.00155
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.272727,
+        0.0,
+        0.704545,
+        0.022727,
+        0.0
+      ],
+      [
+        0.0,
+        0.003125,
+        0.215625,
+        0.0,
+        0.30625,
+        0.475,
+        0.0
+      ],
+      [
+        0.394127,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.605873
+      ]
+    ],
+    "mediapipe_fe": [
+      [
+        0.661826,
+        0.0,
+        0.006224,
+        0.004149,
+        0.0,
+        0.0,
+        0.327801
+      ],
+      [
+        0.001513,
+        0.980333,
+        0.0,
+        0.0,
+        0.004539,
+        0.0,
+        0.013616
+      ],
+      [
+        0.0,
+        0.044961,
+        0.831008,
+        0.004651,
+        0.11938,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.00152,
+        0.0,
+        0.99848,
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.125,
+        0.0,
+        0.784091,
+        0.090909,
+        0.0
+      ],
+      [
+        0.0,
+        0.071875,
+        0.4,
+        0.0,
+        0.0,
+        0.528125,
+        0.0
+      ],
+      [
+        0.35085,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.64915
+      ]
+    ]
+  },
+  "temporal_attention": {
+    "selected_trial": {
+      "trial_key": "sub17_act01_trial02",
+      "subject_id": 17,
+      "activity_id": 1,
+      "activity_name": "fall_using_hands",
+      "n_frames": 177,
+      "fused_valid_ratio_yolo": 0.9774,
+      "fused_valid_ratio_mediapipe": 1.0,
+      "selection_criterion": "First test-split fall trial (alphabetical by trial_key) with fused_valid_ratio >= 0.90 on both YOLO and MediaPipe metadata."
+    },
+    "yolo_fe": {
+      "trial_key": "sub17_act01_trial02",
+      "subject_id": 17,
+      "activity_id": 1,
+      "activity_name": "fall_using_hands",
+      "model_type": "yolo",
+      "display_name": "YOLO (With FE)",
+      "selection_criterion": "Explicitly provided test fall trial_key='sub17_act01_trial02'.",
+      "n_frames": 177,
+      "window_start": 45,
+      "window_end": 81,
+      "pad_needed": 0,
+      "motion_peak_frame": 63,
+      "attn_peak_local_idx": 30,
+      "attn_peak_global_frame": 75,
+      "attn_peak_weight": 0.035959020256996155,
+      "offset_frames": 12,
+      "abs_offset_frames": 12,
+      "offset_sec": 0.6666666666666666,
+      "abs_offset_sec": 0.6666666666666666,
+      "fps": 18,
+      "pred_class": "fall",
+      "fall_prob": 0.9727800488471985,
+      "class_probs": {
+        "fall": 0.9727800488471985,
+        "walking": 0.004036968573927879,
+        "standing": 0.005038081668317318,
+        "sitting": 0.00403416296467185,
+        "picking_up": 0.005279801320284605,
+        "jumping": 0.00381896598264575,
+        "lying": 0.005012138746678829
+      },
+      "disclaimer": "find_fall_motion_peak() is a kinematic velocity heuristic, not a ground-truth impact timestamp. Temporal attention weights provide descriptive evidence, not causal proof.",
+      "figure_path": "E:\\repos\\Human_activity_recognition\\results\\evaluation\\figures\\attention_fall_peak.png"
+    },
+    "mediapipe_fe": {
+      "trial_key": "sub17_act01_trial02",
+      "subject_id": 17,
+      "activity_id": 1,
+      "activity_name": "fall_using_hands",
+      "model_type": "mediapipe",
+      "display_name": "MediaPipe (With FE)",
+      "selection_criterion": "Explicitly provided test fall trial_key='sub17_act01_trial02'.",
+      "n_frames": 177,
+      "window_start": 45,
+      "window_end": 81,
+      "pad_needed": 0,
+      "motion_peak_frame": 62,
+      "attn_peak_local_idx": 4,
+      "attn_peak_global_frame": 49,
+      "attn_peak_weight": 0.33757299184799194,
+      "offset_frames": -13,
+      "abs_offset_frames": 13,
+      "offset_sec": -0.7222222222222222,
+      "abs_offset_sec": 0.7222222222222222,
+      "fps": 18,
+      "pred_class": "fall",
+      "fall_prob": 0.6460968255996704,
+      "class_probs": {
+        "fall": 0.6460968255996704,
+        "walking": 0.007964778691530228,
+        "standing": 0.008503192104399204,
+        "sitting": 0.011484500952064991,
+        "picking_up": 0.005784294102340937,
+        "jumping": 0.010687201283872128,
+        "lying": 0.309479296207428
+      },
+      "disclaimer": "find_fall_motion_peak() is a kinematic velocity heuristic, not a ground-truth impact timestamp. Temporal attention weights provide descriptive evidence, not causal proof.",
+      "figure_path": "E:\\repos\\Human_activity_recognition\\results\\evaluation\\figures\\attention_fall_peak_mediapipe.png"
+    }
+  }
+}

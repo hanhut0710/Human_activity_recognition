@@ -1,0 +1,5 @@
+combo_id,combo_name,display_name,model_type,use_fe,input_dim,num_params,best_epoch,val_macro_f1_pct,overall_accuracy_pct,macro_precision_pct,macro_recall_pct,macro_f1_pct,fall_precision_pct,fall_recall_pct,fall_f1_pct,num_test_samples
+1,yolo_no_fe,YOLO (No FE),yolo,False,102,706311,11,70.3634,81.5481,78.8238,78.736,75.4805,72.007,84.8548,77.9048,3501
+2,yolo_fe,YOLO (With FE),yolo,True,178,716039,20,79.2545,90.6884,91.885,87.8343,89.4729,71.6216,76.971,74.2,3501
+3,mediapipe_no_fe,MediaPipe (No FE),mediapipe,False,198,718599,21,70.1649,73.0077,73.1214,70.5371,67.2166,54.3657,68.4647,60.6061,3501
+4,mediapipe_fe,MediaPipe (With FE),mediapipe,True,338,736519,15,70.9163,80.4913,77.4853,77.6145,76.0053,58.3181,66.1826,62.0019,3501
