@@ -173,12 +173,29 @@ def extract_body_level_features(
     valid_frame = n_valid >= 3  # (T,)
 
     # 1. Orientation Angle & Angular Velocity (Trục nối Vai -> Hông)
-    sh_ok = (conf[:, ls_idx] >= min_conf) | (conf[:, rs_idx] >= min_conf)
-    hip_ok = (conf[:, lh_idx] >= min_conf) | (conf[:, rh_idx] >= min_conf)
+    ls, rs = kps_cam[:, ls_idx, :2], kps_cam[:, rs_idx, :2]  # (T, 2)
+    lh, rh = kps_cam[:, lh_idx, :2], kps_cam[:, rh_idx, :2]  # (T, 2)
+
+    ls_ok, rs_ok = valid_idx[:, ls_idx], valid_idx[:, rs_idx]
+    lh_ok, rh_ok = valid_idx[:, lh_idx], valid_idx[:, rh_idx]
+
+    sh_both = ls_ok & rs_ok
+    hip_both = lh_ok & rh_ok
+    sh_ok = ls_ok | rs_ok
+    hip_ok = lh_ok | rh_ok
     both_ok = valid_frame & sh_ok & hip_ok
 
-    sh_pt = 0.5 * (kps_cam[:, ls_idx, :2] + kps_cam[:, rs_idx, :2])
-    hip_pt = 0.5 * (kps_cam[:, lh_idx, :2] + kps_cam[:, rh_idx, :2])
+    # Nếu cả 2 bên hợp lệ -> lấy trung điểm; nếu chỉ 1 bên hợp lệ -> lấy tọa độ bên hợp lệ
+    sh_pt = np.where(
+        sh_both[:, None],
+        0.5 * (ls + rs),
+        np.where(ls_ok[:, None], ls, rs),
+    )
+    hip_pt = np.where(
+        hip_both[:, None],
+        0.5 * (lh + rh),
+        np.where(lh_ok[:, None], lh, rh),
+    )
     vec = hip_pt - sh_pt
 
     angle = np.where(both_ok, np.arctan2(vec[:, 1], vec[:, 0]) / np.pi, 0.0).astype(np.float32)

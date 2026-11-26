@@ -237,6 +237,135 @@ def visualize_image(img_path: Path, model_type='yolo', conf_thresh=0.25, output=
     plt.close(fig)
 
 
+def visualize_raw_trial(trial_path, cols=4, max_frames=None, output=None, show=True):
+    """
+    Visualize các ảnh gốc của trial từ 2 camera (chưa dùng model trích xuất keypoints).
+
+    Args:
+        trial_path: Đường dẫn tới thư mục trial (chứa Camera1/ và Camera2/).
+        cols: Số cột hiển thị (mỗi frame gồm 2 hàng: Cam1 trên, Cam2 dưới).
+        max_frames: Số frame tối đa hiển thị (None = tất cả).
+        output: Đường dẫn lưu ảnh PNG (None = hiển thị hoặc trả về figure).
+        show: Nếu True và output=None thì gọi plt.show(); nếu False thì trả về matplotlib Figure.
+    """
+    trial_dir = Path(trial_path)
+    IMG_EXTS = {'.jpg', '.jpeg', '.png'}
+    cam1_dir = trial_dir / 'Camera1'
+    cam2_dir = trial_dir / 'Camera2'
+
+    cam1_frames = sorted([p for p in cam1_dir.iterdir() if p.suffix.lower() in IMG_EXTS]) \
+                  if cam1_dir.is_dir() else []
+    cam2_frames = sorted([p for p in cam2_dir.iterdir() if p.suffix.lower() in IMG_EXTS]) \
+                  if cam2_dir.is_dir() else []
+
+    if not cam1_frames or not cam2_frames:
+        print(f"[ERROR] Missing camera. Cam1: {len(cam1_frames)}, Cam2: {len(cam2_frames)}")
+        return None
+
+    T_total = min(len(cam1_frames), len(cam2_frames))
+    if max_frames is not None and T_total > max_frames:
+        indices = np.linspace(0, T_total - 1, max_frames, dtype=int)
+    else:
+        indices = np.arange(T_total)
+
+    n_show = len(indices)
+    n_rows = math.ceil(n_show / cols)
+
+    if n_show > 30:
+        import sys
+        est_h = n_rows * 2 * 3
+        print(f"[WARNING] Visualizing {n_show} frames → figure ~{est_h:.0f} inches tall. "
+              f"Consider max_frames=12 (or fewer).", file=sys.stderr)
+
+    sample_img = cv2.imread(str(cam1_frames[0]))
+    if sample_img is None:
+        print(f"[ERROR] Cannot read {cam1_frames[0]}")
+        return None
+
+    img_h, img_w = sample_img.shape[:2]
+    img_aspect = img_h / img_w
+
+    subplot_w = 3.0
+    subplot_h = subplot_w * img_aspect
+    fig_w = cols * subplot_w
+    fig_h = n_rows * 2 * subplot_h
+
+    target_w = int(subplot_w * 100)
+    target_h = int(target_w * img_aspect)
+
+    fig, axes = plt.subplots(
+        n_rows * 2, cols,
+        figsize=(fig_w, fig_h),
+        constrained_layout=False,
+    )
+
+    if n_rows * 2 == 1:
+        axes = np.array([[axes]])
+    elif cols == 1:
+        axes = axes.reshape(-1, 1)
+
+    for plot_idx in range(n_show, n_rows * cols):
+        row_block = plot_idx // cols
+        col = plot_idx % cols
+        axes[row_block * 2, col].axis('off')
+        axes[row_block * 2, col].set_visible(False)
+        axes[row_block * 2 + 1, col].axis('off')
+        axes[row_block * 2 + 1, col].set_visible(False)
+
+    for plot_idx, frame_idx in enumerate(indices):
+        row_block = plot_idx // cols
+        col = plot_idx % cols
+
+        ax1 = axes[row_block * 2, col]
+        ax2 = axes[row_block * 2 + 1, col]
+
+        for ax, frame_path, cam_label in (
+            (ax1, cam1_frames[frame_idx], "Cam1"),
+            (ax2, cam2_frames[frame_idx], "Cam2"),
+        ):
+            img_bgr = cv2.imread(str(frame_path))
+            if img_bgr is not None:
+                img_resized = cv2.resize(img_bgr, (target_w, target_h))
+                img_rgb = cv2.cvtColor(img_resized, cv2.COLOR_BGR2RGB)
+                ax.imshow(img_rgb)
+            ax.axis('off')
+            ax.set_title(f"{cam_label}: {frame_path.name}", fontsize=10, color='black')
+
+    title_str = (
+        f"{trial_dir.parent.parent.name}/{trial_dir.parent.name}/{trial_dir.name}"
+        f"  |  raw  |  {n_show}/{T_total} frames"
+    )
+    fig.text(0.5, 0.985, title_str,
+             ha='center', va='top', fontsize=9, fontweight='bold')
+
+    fig.subplots_adjust(
+        left=0.01, right=0.99,
+        top=0.96,
+        bottom=0.02,
+        hspace=0.08,
+        wspace=0.04,
+    )
+
+    if output:
+        output_path = Path(output)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        plt.savefig(
+            output_path, dpi=120,
+            bbox_inches=None,
+            pad_inches=0.0,
+        )
+        print(f"[SAVED] {output_path}")
+        plt.close(fig)
+        return None
+
+    if show:
+        plt.show()
+        plt.close(fig)
+        return None
+
+    return fig
+
+
 def visualize_trial(trial_dir: Path, model_type='yolo', cols=4, max_frames=None,
                     conf_thresh=0.25, output=None, interpolate=None,
                     exclusion_zones=None, relink_max_dist_ratio=0.25,
