@@ -20,7 +20,7 @@ from typing import Any, Dict, Literal, Optional
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -28,6 +28,12 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from config.Config import DEMO_CONFIG
+from app.engine.experiment_loader import (
+    load_evaluation_bundle,
+    load_training_bundle,
+    load_tuning_bundle,
+    resolve_experiment_figure,
+)
 from app.engine.har_engine import EngineConfig, HAREngine, get_available_catalog
 
 
@@ -202,6 +208,31 @@ async def upload_video(file: UploadFile = File(...)) -> Dict[str, str]:
         await file.close()
 
     return {"video_path": str(dest), "filename": Path(file.filename or dest.name).name}
+
+
+# ==================== EXPERIMENT & ABLATION ENDPOINTS ====================
+
+@app.get("/api/experiments/evaluation")
+def experiments_evaluation() -> Dict[str, Any]:
+    return load_evaluation_bundle()
+
+
+@app.get("/api/experiments/training")
+def experiments_training() -> Dict[str, Any]:
+    return load_training_bundle()
+
+
+@app.get("/api/experiments/tuning")
+def experiments_tuning() -> Dict[str, Any]:
+    return load_tuning_bundle()
+
+
+@app.get("/api/experiments/figure/{figure_name}")
+def experiments_figure(figure_name: str):
+    fig_path = resolve_experiment_figure(figure_name)
+    if fig_path is None:
+        raise HTTPException(status_code=404, detail=f"Figure not found: {figure_name}")
+    return FileResponse(fig_path, media_type="image/png")
 
 
 if __name__ == "__main__":

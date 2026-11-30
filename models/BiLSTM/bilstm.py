@@ -227,6 +227,14 @@ def save_checkpoint(
     return path
 
 
+def _torch_load_compat(path: Path, device: str = 'cpu') -> Dict[str, Any]:
+    """Load checkpoint dict safely across PyTorch 2.2 and 2.6+."""
+    try:
+        return torch.load(path, map_location=device, weights_only=False)
+    except TypeError:
+        return torch.load(path, map_location=device)
+
+
 def load_checkpoint(
     path: Path,
     device: str = 'cpu',
@@ -239,7 +247,7 @@ def load_checkpoint(
     if not path.exists():
         raise FileNotFoundError(f"Checkpoint not found at: {path}")
 
-    checkpoint = torch.load(path, map_location=device)
+    checkpoint = _torch_load_compat(path, device=device)
 
     model = HARBiLSTM(
         input_dim=checkpoint['input_dim'],

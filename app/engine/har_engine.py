@@ -45,11 +45,81 @@ from config.Config import (
     TARGET_FPS,
     WINDOW_SIZE,
 )
+from app.engine.experiment_loader import get_combo_benchmark_map
 from models.BiLSTM.bilstm import HARBiLSTM, build_model, load_checkpoint
-from preprocessing.extract_keypoint import get_frame_paths, is_pose_valid
 from preprocessing.feature_engineering import extract_features, rectify_single_camera
+from preprocessing.normalize_skeleton import MP_INDICES, YOLO_INDICES, normalize_single_frame
 from preprocessing.pose_sequence import PersonTracker, nms_detections
-from preprocessing.normalize_skeleton import normalize_fused_sequence
+
+
+_IMG_EXTS = {".jpg", ".jpeg", ".png"}
+_ALIAS_CHECKPOINTS = {"best_bilstm_yolo.pt", "best_bilstm_mediapipe.pt"}
+
+
+def _safe_torch_load(path: Path, map_location: str = "cpu") -> Any:
+    try:
+        return torch.load(path, map_location=map_location, weights_only=False)
+    except TypeError:
+        return torch.load(path, map_location=map_location)
+
+
+def _get_upfall_frame_paths(trial_dir: Path) -> Tuple[Optional[List[Path]], Optional[List[Path]]]:
+    """Return sorted (cam1_paths, cam2_paths) without importing ultralytics."""
+    cam1_dir = trial_dir / "Camera1"
+    cam2_dir = trial_dir / "Camera2"
+    cam1 = sorted([p for p in cam1_dir.iterdir() if p.suffix.lower() in _IMG_EXTS]) if cam1_dir.is_dir() else []
+    cam2 = sorted([p for p in cam2_dir.iterdir() if p.suffix.lower() in _IMG_EXTS]) if cam2_dir.is_dir() else []
+    if not cam1 or not cam2:
+        return None, None
+    return cam1, cam2
+
+
+def _is_pose_valid(kp: np.ndarray, model_type: str = "yolo", frame_size: Optional[Tuple[int, int]] = None) -> bool:
+    """Validate single-frame pixel-space keypoints without importing ultralytics."""
+    if kp is None or kp.ndim != 2 or kp.shape[1] < 2:
+        return False
+
+    xy = kp[:, :2]
+    conf = kp[:, 2] if kp.shape[1] >= 3 else np.ones(len(kp), dtype=np.float32)
+
+    if np.isnan(xy).any() or not np.isfinite(xy).all():
+        return False
+    if float(np.abs(xy).sum()) <= 1e-4:
+        return False
+
+    min_conf_thresh = 0.20
+    good_kps = conf >= min_conf_thresh
+    min_required_kps = 5 if model_type == "yolo" else 8
+    if int(np.sum(good_kps)) < min_required_kps:
+        return False
+
+    pts = xy[good_kps]
+    x_min, y_min = np.min(pts, axis=0)
+    x_max, y_max = np.max(pts, axis=0)
+    span = max(float(x_max - x_min), float(y_max - y_min))
+
+    ref_size = float(min(frame_size)) if frame_size is not None else 224.0
+    if span < ref_size * 0.08:
+        return False
+
+    if model_type == "yolo" and len(kp) >= 13:
+        sh_valid = conf[5] >= min_conf_thresh or conf[6] >= min_conf_thresh
+        hip_valid = conf[11] >= min_conf_thresh or conf[12] >= min_conf_thresh
+        if sh_valid and hip_valid:
+            sh_pt = xy[5] if conf[5] >= conf[6] else xy[6]
+            hip_pt = xy[11] if conf[11] >= conf[12] else xy[12]
+            if float(np.linalg.norm(sh_pt - hip_pt)) < ref_size * 0.03:
+                return False
+    elif model_type == "mediapipe" and len(kp) >= 25:
+        sh_valid = conf[11] >= min_conf_thresh or conf[12] >= min_conf_thresh
+        hip_valid = conf[23] >= min_conf_thresh or conf[24] >= min_conf_thresh
+        if sh_valid and hip_valid:
+            sh_pt = xy[11] if conf[11] >= conf[12] else xy[12]
+            hip_pt = xy[23] if conf[23] >= conf[24] else xy[24]
+            if float(np.linalg.norm(sh_pt - hip_pt)) < ref_size * 0.03:
+                return False
+
+    return True
 
 
 # ==================== EXPERIMENT COMBO SPECS ====================
@@ -61,6 +131,7 @@ COMBO_SPECS: Dict[str, Dict[str, Any]] = {
         "model_type": "yolo",
         "use_fe": True,
         "feature_dim": FEATURE_DIMS["yolo"],
+        "recommended": True,
         "candidates": ["best_bilstm_yolo_fe.pt", "best_bilstm_yolo.pt"],
     },
     "yolo_no_fe": {
@@ -69,6 +140,7 @@ COMBO_SPECS: Dict[str, Dict[str, Any]] = {
         "model_type": "yolo",
         "use_fe": False,
         "feature_dim": RAW_FEATURE_DIMS["yolo"],
+        "recommended": False,
         "candidates": ["best_bilstm_yolo_no_fe.pt"],
     },
     "mediapipe_fe": {
@@ -77,6 +149,7 @@ COMBO_SPECS: Dict[str, Dict[str, Any]] = {
         "model_type": "mediapipe",
         "use_fe": True,
         "feature_dim": FEATURE_DIMS["mediapipe"],
+        "recommended": False,
         "candidates": ["best_bilstm_mediapipe_fe.pt", "best_bilstm_mediapipe.pt"],
     },
     "mediapipe_no_fe": {
@@ -85,6 +158,7 @@ COMBO_SPECS: Dict[str, Dict[str, Any]] = {
         "model_type": "mediapipe",
         "use_fe": False,
         "feature_dim": RAW_FEATURE_DIMS["mediapipe"],
+        "recommended": False,
         "candidates": ["best_bilstm_mediapipe_no_fe.pt"],
     },
 }
@@ -236,6 +310,11 @@ def load_bilstm_model(
             "use_fe": bool(meta.get("use_fe", use_fe)),
             "window_size": int(meta.get("window_size", WINDOW_SIZE)),
             "input_dim": int(meta.get("input_dim", model.input_dim)),
+            "epoch": meta.get("epoch"),
+            "val_macro_f1": meta.get("val_macro_f1"),
+            "val_accuracy": meta.get("val_accuracy"),
+            "val_loss": meta.get("val_loss"),
+            "training_hyperparameters": meta.get("training_hyperparameters"),
         }
         expected_dim = (FEATURE_DIMS if use_fe else RAW_FEATURE_DIMS)[model_type]
         if meta_out["model_type"] != model_type or meta_out["use_fe"] != use_fe:
@@ -259,6 +338,11 @@ def load_bilstm_model(
         "use_fe": use_fe,
         "window_size": WINDOW_SIZE,
         "input_dim": model.input_dim,
+        "epoch": None,
+        "val_macro_f1": None,
+        "val_accuracy": None,
+        "val_loss": None,
+        "training_hyperparameters": None,
     }
     return model, meta_out, False, expected_name
 
@@ -270,21 +354,34 @@ def list_checkpoints() -> List[Dict[str, Any]]:
         return items
 
     for pt_file in sorted(CHECKPOINT_BILSTM_DIR.glob("*.pt")):
+        default_model_type = "yolo" if "yolo" in pt_file.name.lower() else "mediapipe"
+        default_use_fe = "no_fe" not in pt_file.name.lower()
         info: Dict[str, Any] = {
             "filename": pt_file.name,
             "size_kb": round(pt_file.stat().st_size / 1024.0, 1),
-            "model_type": "yolo" if "yolo" in pt_file.name.lower() else "mediapipe",
-            "use_fe": "no_fe" not in pt_file.name.lower(),
+            "model_type": default_model_type,
+            "use_fe": default_use_fe,
+            "combo_id": _combo_key(default_model_type, default_use_fe),
+            "is_alias": pt_file.name in _ALIAS_CHECKPOINTS,
             "window_size": WINDOW_SIZE,
+            "epoch": None,
             "val_macro_f1": None,
+            "val_accuracy": None,
+            "val_loss": None,
+            "training_hyperparameters": None,
         }
         try:
-            ckpt = torch.load(pt_file, map_location="cpu")
+            ckpt = _safe_torch_load(pt_file, map_location="cpu")
             if isinstance(ckpt, dict):
-                info["model_type"] = ckpt.get("model_type", info["model_type"])
+                info["model_type"] = str(ckpt.get("model_type", info["model_type"]))
                 info["use_fe"] = bool(ckpt.get("use_fe", info["use_fe"]))
+                info["combo_id"] = _combo_key(info["model_type"], info["use_fe"])
                 info["window_size"] = int(ckpt.get("window_size", WINDOW_SIZE))
+                info["epoch"] = ckpt.get("epoch")
                 info["val_macro_f1"] = ckpt.get("val_macro_f1")
+                info["val_accuracy"] = ckpt.get("val_accuracy")
+                info["val_loss"] = ckpt.get("val_loss")
+                info["training_hyperparameters"] = ckpt.get("training_hyperparameters")
         except Exception:
             pass
         items.append(info)
@@ -302,14 +399,14 @@ def _check_trial_has_raw_images(trial_key: str) -> Optional[Path]:
         return None
 
     trial_dir = DATASET_DIR / f"Subject{sub_id}" / f"Activity{act_id}" / f"Trial{trial_id}"
-    cam1, cam2 = get_frame_paths(trial_dir)
+    cam1, cam2 = _get_upfall_frame_paths(trial_dir)
     if cam1 and cam2:
         return trial_dir
     return None
 
 
 def get_available_catalog() -> Dict[str, Any]:
-    """Discover available checkpoints, combo presets, and UP-Fall trials on disk."""
+    """Discover available checkpoints, combo presets, benchmark metrics, and UP-Fall trials on disk."""
     trials_by_model: Dict[str, List[Dict[str, Any]]] = {"yolo": [], "mediapipe": []}
     for m_type in ("yolo", "mediapipe"):
         meta_csv = KEYPOINTS_DIR / m_type / "metadata_all.csv"
@@ -330,12 +427,18 @@ def get_available_catalog() -> Dict[str, Any]:
                 }
             )
 
+    bench_map = get_combo_benchmark_map()
     return {
         "combos": [
             {k: v for k, v in spec.items() if k != "candidates"}
-            | {"checkpoint_exists": resolve_checkpoint_path(spec["model_type"], spec["use_fe"]) is not None}
+            | {
+                "checkpoint_exists": resolve_checkpoint_path(spec["model_type"], spec["use_fe"]) is not None,
+                "benchmark": bench_map.get(spec["combo_id"]),
+            }
             for spec in COMBO_SPECS.values()
         ],
+        "recommended_combo_id": "yolo_fe",
+        "featured_trial_key": "sub17_act01_trial02",
         "checkpoints": list_checkpoints(),
         "trials": trials_by_model,
         "classes": CLASSES,
@@ -349,7 +452,7 @@ def fuse_pose_frame(
     model_type: str = "yolo",
 ) -> np.ndarray:
     """
-    Fuse single-frame pixel-space skeletons from Camera 1 and Camera 2.
+    Fuse normalized single-frame skeletons from Camera 1 and Camera 2.
     For single-camera inputs (webcam / file), Camera 2 is zero-padded.
     """
     n_kp = 17 if model_type == "yolo" else 33
@@ -384,6 +487,7 @@ class OnlineCameraProcessor:
         self.rot_tta = rot_tta
 
         self.n_kp = 17 if model_type == "yolo" else 33
+        self._norm_indices = YOLO_INDICES if model_type == "yolo" else MP_INDICES
         self.tracker = PersonTracker(iou_thresh=0.3, centroid_thresh=0.25, max_misses=30, min_hits=1)
         self.target_track_id: Optional[int] = None
         self.last_valid_centroid: Optional[np.ndarray] = None
@@ -609,12 +713,19 @@ class OnlineCameraProcessor:
         c = min(3, kp_raw.shape[1])
         candidate[:n, :c] = kp_raw[:n, :c]
 
-        if not is_pose_valid(candidate, model_type=self.model_type, frame_size=frame_size):
+        if not _is_pose_valid(candidate, model_type=self.model_type, frame_size=frame_size):
             return np.zeros((self.n_kp, 3), dtype=np.float32), None, None
 
         self.last_valid_centroid = target.centroid.copy()
+        kp_norm = normalize_single_frame(
+            candidate,
+            self._norm_indices["left_hip"],
+            self._norm_indices["right_hip"],
+            self._norm_indices["left_shoulder"],
+            self._norm_indices["right_shoulder"],
+        )
         bbox = tuple(float(v) for v in target.bbox)
-        return candidate, candidate, bbox
+        return kp_norm.astype(np.float32), candidate, bbox
 
 
 # ==================== OPENCV RENDERING & HUD ====================
@@ -863,6 +974,7 @@ class HAREngine:
         self._config = EngineConfig()
         self._checkpoint_loaded = False
         self._checkpoint_name = ""
+        self._checkpoint_meta: Dict[str, Any] = {}
         self._feature_dim = FEATURE_DIMS["yolo"]
         self._window_size = WINDOW_SIZE
 
@@ -912,11 +1024,26 @@ class HAREngine:
         if window_size <= 0:
             raise ValueError("Checkpoint window_size must be positive.")
 
+        bench_map = get_combo_benchmark_map()
+        combo_bench = bench_map.get(_combo_key(resolved_cfg.model_type, resolved_cfg.use_fe)) or {}
+        ckpt_meta = {
+            "epoch": meta.get("epoch"),
+            "val_macro_f1": meta.get("val_macro_f1"),
+            "val_accuracy": meta.get("val_accuracy"),
+            "val_loss": meta.get("val_loss"),
+            "training_hyperparameters": meta.get("training_hyperparameters"),
+            "test_accuracy_pct": combo_bench.get("overall_accuracy_pct"),
+            "test_macro_f1_pct": combo_bench.get("macro_f1_pct"),
+            "test_fall_f1_pct": combo_bench.get("fall_f1_pct"),
+            "num_params": combo_bench.get("num_params"),
+        }
+
         with self._lock:
             self._model = model
             self._config = resolved_cfg
             self._checkpoint_loaded = ckpt_loaded
             self._checkpoint_name = ckpt_name
+            self._checkpoint_meta = ckpt_meta
             self._feature_dim = int(meta["input_dim"])
             self._window_size = window_size
             self._pose_buffer = collections.deque(maxlen=window_size)
@@ -998,6 +1125,7 @@ class HAREngine:
                 "feature_dim": int(self._feature_dim),
                 "checkpoint_name": self._checkpoint_name,
                 "checkpoint_loaded": self._checkpoint_loaded,
+                "checkpoint_meta": dict(self._checkpoint_meta),
                 "source_type": self._config.source_type,
                 "source_label": self._source_label,
                 "ground_truth_class": self._ground_truth_class,
@@ -1187,12 +1315,8 @@ class HAREngine:
                         continue
                     break
 
-                kp_pixel, _, bbox = processor.process_frame(frame)
-                pose_frame = fuse_pose_frame(kp_pixel, cam2_norm=None, model_type=cfg.model_type)
-                pose_window = np.asarray(list(self._pose_buffer) + [pose_frame], dtype=np.float32)
-                pose_frame = normalize_fused_sequence(
-                    pose_window, model_type=cfg.model_type, smooth=False
-                )[-1]
+                kp_norm, kp_pixel, bbox = processor.process_frame(frame)
+                pose_frame = fuse_pose_frame(kp_norm, cam2_norm=None, model_type=cfg.model_type)
 
                 with self._lock:
                     self._frame_idx += 1
@@ -1263,6 +1387,11 @@ class HAREngine:
                     with self._lock:
                         self._pose_buffer.clear()
                         self._frame_idx = 0
+                        self._ema_probs.fill(0.0)
+                        self._raw_probs.fill(0.0)
+                        self._attn_weights.fill(0.0)
+                        self._last_fall_alert_ts = 0.0
+                        self._last_fall_log_ts = 0.0
                 else:
                     break
 
@@ -1294,7 +1423,7 @@ class HAREngine:
     def _run_upfall_raw_images(self, trial_dir: Path, trial_key: str, gt_class: str) -> None:
         """Run dual-camera OnlineCameraProcessor directly on raw UP-Fall images if downloaded."""
         cfg = self._config
-        cam1_paths, cam2_paths = get_frame_paths(trial_dir)
+        cam1_paths, cam2_paths = _get_upfall_frame_paths(trial_dir)
         if not cam1_paths or not cam2_paths:
             self._set_error(f"Missing Camera1/Camera2 images in {trial_dir}")
             return
@@ -1334,6 +1463,11 @@ class HAREngine:
                         with self._lock:
                             self._pose_buffer.clear()
                             self._frame_idx = 0
+                            self._ema_probs.fill(0.0)
+                            self._raw_probs.fill(0.0)
+                            self._attn_weights.fill(0.0)
+                            self._last_fall_alert_ts = 0.0
+                            self._last_fall_log_ts = 0.0
                     else:
                         break
 
