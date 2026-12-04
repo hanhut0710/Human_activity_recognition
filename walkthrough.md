@@ -56,12 +56,12 @@ Mở 2 terminal tại thư mục gốc dự án:
 
 **Terminal 1 — Khởi động FastAPI Backend:**
 ```powershell
-.venv\Scripts\uvicorn.exe app.api:app --host 0.0.0.0 --port 8000
+uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
 **Terminal 2 — Khởi động Streamlit Frontend:**
 ```powershell
-.venv\Scripts\streamlit.exe run app/ui/streamlit_app.py --server.port 8501
+run app/ui/streamlit_app.py --server.port 8501
 ```
 
 Sau đó truy cập `http://localhost:8501` trên trình duyệt.

@@ -1,0 +1,78 @@
+{
+  "combo_name": "yolo_fe",
+  "display_name": "YOLO (With FE)",
+  "model_type": "yolo",
+  "use_fe": true,
+  "input_dim": 178,
+  "smoke_test": false,
+  "seed": 42,
+  "device": "cuda",
+  "epochs_completed": 31,
+  "max_epochs": 80,
+  "stopped_early": true,
+  "best_epoch": 16,
+  "best_val_macro_f1": 0.771702040460755,
+  "best_val_accuracy": 0.8035303146584805,
+  "best_val_loss": 1.1606679310363162,
+  "best_epoch_train_loss": 0.3535450526492973,
+  "best_epoch_train_macro_f1": 0.9537616228447418,
+  "mean_grad_norm": 0.7549264720660082,
+  "max_grad_norm_observed": 2.198889604636601,
+  "total_train_time_sec": 252.6843424999388,
+  "mean_epoch_time_sec": 8.14871235483987,
+  "param_counts": {
+    "total": 732423,
+    "trainable": 732423
+  },
+  "checkpoint_path": "models\\BiLSTM\\checkpoint_biLSTM\\v2_bilstm_yolo_fe.pt",
+  "alias_checkpoint_path": null,
+  "reload_verification": {
+    "reloaded_ok": true,
+    "logits_shape": [
+      2,
+      7
+    ],
+    "attn_shape": [
+      2,
+      36
+    ],
+    "checkpoint_meta_keys": [
+      "classes",
+      "epoch",
+      "hidden_dim",
+      "input_dim",
+      "model_state_dict",
+      "model_type",
+      "num_classes",
+      "num_layers",
+      "seed",
+      "training_hyperparameters",
+      "use_attention",
+      "use_contrast",
+      "use_fe",
+      "val_accuracy",
+      "val_loss",
+      "val_macro_f1",
+      "window_size"
+    ]
+  },
+  "hyperparameters": {
+    "optimizer": "AdamW",
+    "lr": 0.003,
+    "weight_decay": 0.0001,
+    "scheduler": "CosineAnnealingLR",
+    "t_max": 80,
+    "label_smoothing": 0.05,
+    "max_grad_norm": 1.0,
+    "batch_size": 64,
+    "epochs": 80,
+    "patience": 15,
+    "seed": 42,
+    "num_workers": 0,
+    "use_class_weights": false,
+    "class_weights": null,
+    "use_amp": false,
+    "dropout": 0.3,
+    "bidirectional": true
+  }
+}

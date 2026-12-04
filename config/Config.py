@@ -158,8 +158,10 @@ TRAIN_CONFIG = {
 DEMO_CONFIG = {
     'infer_stride': 3,             # Chạy BiLSTM mỗi 3 frame để giảm tải
     'fall_threshold': 0.55,        # Ngưỡng kích hoạt cảnh báo ngã
+    'fall_confirm_count': 2,       # Số lần suy luận liên tiếp vượt ngưỡng để xác nhận ngã (chống báo giả)
+    'latch_fall_alert': True,      # Giữ cờ báo động đỏ đến cuối video (hoặc tới khi bấm Reset)
     'ema_alpha': 0.40,             # Làm mượt xác suất dự đoán qua thời gian
-    'alert_hold_sec': 3.0,         # Thời gian giữ cảnh báo đỏ trên UI
+    'alert_hold_sec': 3.0,         # Thời gian giữ cảnh báo đỏ khi tắt chế độ latch
     'fastapi_port': 8000,
     'streamlit_port': 8501,
 }
