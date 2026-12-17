@@ -5,6 +5,9 @@ Hệ thống nhận dạng hành vi con người (Human Activity Recognition —
 ## 1. Giới thiệu dự án
 
 - **Bài toán**: Phân loại **7 lớp hành vi** (`fall`, `walking`, `standing`, `sitting`, `picking_up`, `jumping`, `lying`) theo chuỗi thời gian (cửa sổ 36 frames) và kích hoạt cảnh báo té ngã thời gian thực.
+- **Nguồn dữ liệu**:
+  1. **UP-Fall Detection dataset (Nguồn chính thức)**: https://sites.google.com/up.edu.mx/har-up/
+  2. **UP-Fall Detection dataset (Đã qua xử lý)**: https://github.com/hanhut0710/UP-Fall-Dataset-Processed
 - **Pipeline xử lý**:
   1. **Pose Estimation**: Trích xuất tọa độ khớp xương từ 2 góc camera (`Camera1`, `Camera2`) bằng **YOLO11-Pose** (17 khớp) hoặc **MediaPipe Pose** (33 khớp).
   2. **Multi-Camera Fusion & Feature Engineering (FE)**: Chuẩn hóa tọa độ theo tỷ lệ thân người, hợp nhất khung xương đa góc nhìn và trích xuất các đặc trưng động học (vận tốc, gia tốc, góc nghiêng thân người, góc khớp, tỉ lệ khung bao...).
